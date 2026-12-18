@@ -228,11 +228,13 @@ window.fetch=function(input,init){
          this browser's localStorage. It is never in this page. */
       var GEMINI_KEY_STORE = "neko-world-gemini-api-key";
       var GEMINI_MODEL_STORE = "neko-world-gemini-model";
-      function cleanKey(v){ return String(v||"").replace(/[\s"\u0027]/g,""); }
+      function cleanKey(v){ return String(v||"").replace(/^key=/i,"").replace(/[\s"\u0027\u200b-\u200d\ufeff]/g,""); }
       function geminiKey() { try { return cleanKey(localStorage.getItem(GEMINI_KEY_STORE) || ""); } catch (e) { return ""; } }
       var geminiLastError="";
       function setGeminiError(msg){ geminiLastError=String(msg||""); var el=document.getElementById("gemini-key-status"); if(el&&geminiLastError) el.textContent="生成エラー："+geminiLastError+"（設定を開いてキーを確認してね）"; }
-      function geminiModel() { try { return localStorage.getItem(GEMINI_MODEL_STORE) || "gemini-2.5-flash"; } catch (e) { return "gemini-2.5-flash"; } }
+      var GEMINI_MODELS = ["gemini-3.5-flash-lite","gemini-3.8-flash","gemini-3.1-flash-lite"];
+      function geminiModel() { var m=""; try { m=localStorage.getItem(GEMINI_MODEL_STORE)||""; } catch (e) {}
+        return GEMINI_MODELS.includes(m) ? m : "gemini-3.5-flash-lite"; }
 
       var ALIAS = {"びー":"ねこB","大空ねこび":"ねこB","ｭﾒ@大牙Love":"ユメ","シェリー":"ユメ","ザクロ":"クロ","古河さん":"古河秋生","村田さん":"村田義男","前田マネージャー":"前田","上本チェキスタ":"上本","石原店長":"石原","田中店長":"田中","佐藤店長":"佐藤"};
       function canon(n){ return ALIAS[n] || n; }
@@ -387,11 +389,28 @@ window.fetch=function(input,init){
         "知らないはずの秘密や設定を、そのキャラに言わせない"
       ].join("\n");
 
+      async function callGeminiMinimal(prompt,model,key){
+        var res=await originalFetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
+          method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},
+          body:JSON.stringify({contents:[{parts:[{text:String(prompt)}]}],generationConfig:{maxOutputTokens:2048}})
+        });
+        var j=null; try{ j=await res.json(); }catch(e){}
+        if(!res.ok){ var em=((j&&j.error&&(j.error.status?j.error.status+": ":"")+j.error.message))||("HTTP "+res.status);
+          setGeminiError(res.status+" "+em); throw new Error("gemini "+res.status+" "+em); }
+        var cand=((j&&j.candidates)||[])[0]||{};
+        var text=((cand.content||{}).parts||[]).filter(function(x){return !x.thought;})
+          .map(function(x){return x.text||"";}).join("").trim()
+          .replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim();
+        var a=text.indexOf("{"), b=text.lastIndexOf("}");
+        if(a>=0&&b>a) text=text.slice(a,b+1);
+        try{ var parsed=JSON.parse(text); setGeminiError(""); return parsed; }
+        catch(e){ setGeminiError("返事の形式が読めませんでした"); throw e; }
+      }
       async function callGemini(prompt){
         var key=geminiKey(); if(!key) return null;
         var model=geminiModel();
-        var gen={temperature:0.9,maxOutputTokens:2048,responseMimeType:"application/json"};
-        if(model.indexOf("2.5")>=0) gen.thinkingConfig={thinkingBudget:0};
+        var gen={maxOutputTokens:2048,responseMimeType:"application/json",
+          thinkingConfig:{thinkingLevel:(model.indexOf("flash-lite")>=0?"MINIMAL":"LOW")}};
         var res;
         try{
           res=await originalFetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
@@ -401,13 +420,17 @@ window.fetch=function(input,init){
           });
         }catch(e){ setGeminiError("通信できませんでした"); throw e; }
         var j=null; try{ j=await res.json(); }catch(e){}
+        if(res.status===400 && !prompt.__retried){
+          var p2=new String(prompt); p2.__retried=true;
+          return callGeminiMinimal(p2,model,key);
+        }
         if(!res.ok){
           var em=(j&&j.error&&j.error.message)||("HTTP "+res.status);
           setGeminiError(res.status+" "+em);
           throw new Error("gemini "+res.status+" "+em);
         }
         var cand=((j&&j.candidates)||[])[0]||{};
-        var text=((cand.content||{}).parts||[]).map(function(x){return x.text||"";}).join("").trim();
+        var text=((cand.content||{}).parts||[]).filter(function(x){return !x.thought;}).map(function(x){return x.text||"";}).join("").trim();
         text=text.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim();
         if(!text){ setGeminiError("返事が空でした"+(cand.finishReason?("（"+cand.finishReason+"）"):"")); throw new Error("empty gemini response"); }
         try{ var parsed=JSON.parse(text); setGeminiError(""); return parsed; }
@@ -489,13 +512,14 @@ window.fetch=function(input,init){
         box.id="gemini-settings";
         box.style.cssText="margin-top:.75rem;border:2px solid var(--border,#d8c3a5);background:var(--surface,#fff8ec);padding:.6rem .8rem;font-size:.85rem";
         box.innerHTML='<summary style="font-weight:700;cursor:pointer">会話生成（Gemini）の設定</summary>'
-          +'<p style="margin:.5rem 0">Gemini APIキーを入れると、場面の会話・独り言・話しかける返事が生成される。キーはこのブラウザの中だけに保存され、ページやGitHubには置かれない。だから入れたブラウザでしか効かない。スマホで見るなら、スマホのブラウザでも同じキーを入れてね。</p>'
+          +'<p style="margin:.5rem 0">Gemini APIキーを入れると、場面の会話・独り言・話しかける返事が生成される。キーはこのブラウザの中だけに保存され、ページやGitHubには置かれない。だから入れたブラウザでしか効かない。スマホで見るなら、スマホのブラウザでも同じキーを入れてね。AQ.で始まる新形式のキーでOK。キーは省略表示ではなく、詳細の「キーをコピー」で全部（53文字）コピーしてね。</p>'
           +'<p style="margin:.5rem 0"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studioでキーを作る</a></p>'
           +'<div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">'
           +'<input id="gemini-key-input" type="password" autocomplete="off" placeholder="Gemini APIキー" style="flex:1;min-width:12rem;padding:.45rem;border:2px solid var(--border,#d8c3a5);background:#fff">'
           +'<select id="gemini-model-select" style="padding:.45rem;border:2px solid var(--border,#d8c3a5);background:#fff">'
-          +'<option value="gemini-2.5-flash">gemini-2.5-flash</option><option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option><option value="gemini-2.0-flash">gemini-2.0-flash</option></select>'
+          +'<option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option><option value="gemini-3.8-flash">gemini-3.8-flash</option><option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option></select>'
           +'<button id="gemini-key-save" type="button" style="padding:.45rem .8rem;font-weight:700">保存</button>'
+          +'<button id="gemini-key-test" type="button" style="padding:.45rem .8rem">接続テスト</button>'
           +'<button id="gemini-key-clear" type="button" style="padding:.45rem .8rem">消す</button></div>'
           +'<p id="gemini-key-status" style="margin:.5rem 0 0"></p>';
         header.appendChild(box);
@@ -515,6 +539,7 @@ window.fetch=function(input,init){
         }
         box.querySelector("#gemini-key-save").addEventListener("click",async function(){
           var v=cleanKey(input.value);
+          if(v && v.length<35){ status.textContent="キーが短すぎるみたい。省略表示ではなく「キーをコピー」で全部コピーしてね。"; return; }
           try{ if(v) localStorage.setItem(GEMINI_KEY_STORE,v); localStorage.setItem(GEMINI_MODEL_STORE,sel.value); }catch(e){ status.textContent="保存できませんでした（ブラウザの設定を確認してね）。"; return; }
           input.value="";
           if(v && await testKey()) location.reload(); else show();
