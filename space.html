@@ -228,7 +228,10 @@ window.fetch=function(input,init){
          this browser's localStorage. It is never in this page. */
       var GEMINI_KEY_STORE = "neko-world-gemini-api-key";
       var GEMINI_MODEL_STORE = "neko-world-gemini-model";
-      function geminiKey() { try { return localStorage.getItem(GEMINI_KEY_STORE) || ""; } catch (e) { return ""; } }
+      function cleanKey(v){ return String(v||"").replace(/[\s"\u0027]/g,""); }
+      function geminiKey() { try { return cleanKey(localStorage.getItem(GEMINI_KEY_STORE) || ""); } catch (e) { return ""; } }
+      var geminiLastError="";
+      function setGeminiError(msg){ geminiLastError=String(msg||""); var el=document.getElementById("gemini-key-status"); if(el&&geminiLastError) el.textContent="生成エラー："+geminiLastError+"（設定を開いてキーを確認してね）"; }
       function geminiModel() { try { return localStorage.getItem(GEMINI_MODEL_STORE) || "gemini-2.5-flash"; } catch (e) { return "gemini-2.5-flash"; } }
 
       var ALIAS = {"びー":"ねこB","大空ねこび":"ねこB","ｭﾒ@大牙Love":"ユメ","シェリー":"ユメ","ザクロ":"クロ","古河さん":"古河秋生","村田さん":"村田義男","前田マネージャー":"前田","上本チェキスタ":"上本","石原店長":"石原","田中店長":"田中","佐藤店長":"佐藤"};
@@ -386,18 +389,29 @@ window.fetch=function(input,init){
 
       async function callGemini(prompt){
         var key=geminiKey(); if(!key) return null;
-        var res=await originalFetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(geminiModel())+":generateContent",{
-          method:"POST",
-          headers:{"content-type":"application/json","x-goog-api-key":key},
-          body:JSON.stringify({
-            contents:[{parts:[{text:prompt}]}],
-            generationConfig:{temperature:0.9,maxOutputTokens:800,responseMimeType:"application/json"}
-          })
-        });
-        if(!res.ok) throw new Error("gemini "+res.status);
-        var j=await res.json();
-        var text=((j.candidates||[])[0]||{}).content?.parts?.map(function(p){return p.text||"";}).join("")||"";
-        return JSON.parse(text);
+        var model=geminiModel();
+        var gen={temperature:0.9,maxOutputTokens:2048,responseMimeType:"application/json"};
+        if(model.indexOf("2.5")>=0) gen.thinkingConfig={thinkingBudget:0};
+        var res;
+        try{
+          res=await originalFetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
+            method:"POST",
+            headers:{"content-type":"application/json","x-goog-api-key":key},
+            body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:gen})
+          });
+        }catch(e){ setGeminiError("通信できませんでした"); throw e; }
+        var j=null; try{ j=await res.json(); }catch(e){}
+        if(!res.ok){
+          var em=(j&&j.error&&j.error.message)||("HTTP "+res.status);
+          setGeminiError(res.status+" "+em);
+          throw new Error("gemini "+res.status+" "+em);
+        }
+        var cand=((j&&j.candidates)||[])[0]||{};
+        var text=((cand.content||{}).parts||[]).map(function(x){return x.text||"";}).join("").trim();
+        text=text.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim();
+        if(!text){ setGeminiError("返事が空でした"+(cand.finishReason?("（"+cand.finishReason+"）"):"")); throw new Error("empty gemini response"); }
+        try{ var parsed=JSON.parse(text); setGeminiError(""); return parsed; }
+        catch(e){ setGeminiError("返事の形式が読めませんでした"); throw e; }
       }
 
       var sceneHistory = {}; /* key -> [lines,...] 最大12 */
@@ -475,7 +489,7 @@ window.fetch=function(input,init){
         box.id="gemini-settings";
         box.style.cssText="margin-top:.75rem;border:2px solid var(--border,#d8c3a5);background:var(--surface,#fff8ec);padding:.6rem .8rem;font-size:.85rem";
         box.innerHTML='<summary style="font-weight:700;cursor:pointer">会話生成（Gemini）の設定</summary>'
-          +'<p style="margin:.5rem 0">Gemini APIキーを入れると、場面の会話・独り言・話しかける返事が生成される。キーはこのブラウザの中だけに保存され、ページやGitHubには置かれない。</p>'
+          +'<p style="margin:.5rem 0">Gemini APIキーを入れると、場面の会話・独り言・話しかける返事が生成される。キーはこのブラウザの中だけに保存され、ページやGitHubには置かれない。だから入れたブラウザでしか効かない。スマホで見るなら、スマホのブラウザでも同じキーを入れてね。</p>'
           +'<p style="margin:.5rem 0"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studioでキーを作る</a></p>'
           +'<div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">'
           +'<input id="gemini-key-input" type="password" autocomplete="off" placeholder="Gemini APIキー" style="flex:1;min-width:12rem;padding:.45rem;border:2px solid var(--border,#d8c3a5);background:#fff">'
@@ -487,14 +501,25 @@ window.fetch=function(input,init){
         header.appendChild(box);
         var input=box.querySelector("#gemini-key-input"), sel=box.querySelector("#gemini-model-select"), status=box.querySelector("#gemini-key-status");
         sel.value=geminiModel();
-        function show(){ status.textContent=geminiKey()?"キー保存済み。場所を開くと会話が生成される。":"キー未設定。今は固定セリフのまま。"; }
+        function show(){ status.textContent=geminiLastError?("生成エラー："+geminiLastError):(geminiKey()?"キー保存済み（このブラウザだけ）。場所を開くと会話が生成される。":"キー未設定（このブラウザには入っていない）。今は固定セリフのまま。"); }
+        if(!geminiKey()) box.open=true;
         show();
-        box.querySelector("#gemini-key-save").addEventListener("click",function(){
-          var v=input.value.trim();
-          try{ if(v) localStorage.setItem(GEMINI_KEY_STORE,v); localStorage.setItem(GEMINI_MODEL_STORE,sel.value); }catch(e){}
-          input.value=""; show();
-          if(v) location.reload();
+        async function testKey(){
+          if(!geminiKey()){ status.textContent="キー未設定（このブラウザには入っていない）。"; return false; }
+          status.textContent="接続テスト中…";
+          try{
+            var out=await callGemini('出力はJSONだけ：{"reply":"ok"}');
+            if(out&&out.reply){ status.textContent="接続OK。場所を開くと会話が生成される。"; return true; }
+            status.textContent="接続テストの返事が読めませんでした。"; return false;
+          }catch(e){ status.textContent="接続エラー："+(geminiLastError||e.message||e); return false; }
+        }
+        box.querySelector("#gemini-key-save").addEventListener("click",async function(){
+          var v=cleanKey(input.value);
+          try{ if(v) localStorage.setItem(GEMINI_KEY_STORE,v); localStorage.setItem(GEMINI_MODEL_STORE,sel.value); }catch(e){ status.textContent="保存できませんでした（ブラウザの設定を確認してね）。"; return; }
+          input.value="";
+          if(v && await testKey()) location.reload(); else show();
         });
+        box.querySelector("#gemini-key-test").addEventListener("click",testKey);
         box.querySelector("#gemini-key-clear").addEventListener("click",function(){
           try{ localStorage.removeItem(GEMINI_KEY_STORE); }catch(e){}
           show();
@@ -526,12 +551,12 @@ window.fetch=function(input,init){
           };
           if (action === "getRoom") return Promise.resolve(respond(roomData()));
           if (action === "getSceneConversation") {
-            return geminiScene(args).then(respond).catch(function () {
+            return geminiScene(args).then(respond).catch(function (e) { if(geminiKey()) setGeminiError(geminiLastError||(e&&e.message)||"生成に失敗しました");
               return respond({ lines: [], history: [], generated: false, cached: false, quiet: false });
             });
           }
           if (action === "talkToResident") {
-            return geminiTalk(args).then(respond).catch(function () {
+            return geminiTalk(args).then(respond).catch(function (e) { if(geminiKey()) setGeminiError(geminiLastError||(e&&e.message)||"生成に失敗しました");
               return respond({ generated: false, reply: "" });
             });
           }
