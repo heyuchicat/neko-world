@@ -294,10 +294,64 @@ article.post{border-bottom:1px solid var(--line);padding-bottom:12px}
   box-shadow:0 8px 24px rgba(0,0,0,.22)}
 [hidden]{display:none!important}
 </style>
+<script>
+/* GitHub Pages版: 画像は assets-b64/<ファイル名>.txt にbase64テキストで置き、
+   表示が必要になった時に読み込む（push手段がテキストのみのため） */
+(function(){
+var cache={};
+function load(name){
+ if(!cache[name])cache[name]=fetch('assets-b64/'+encodeURIComponent(name)+'.txt').then(function(r){if(!r.ok)throw new Error(r.status);return r.text();});
+ return cache[name];
+}
+function nameOf(url){
+ var m=String(url||'').match(/assets\/(?:img\/)?([^\/?#]+)$/);
+ return m?decodeURIComponent(m[1]):null;
+}
+function fixImg(t){
+ var src=t.getAttribute&&t.getAttribute('src');var n=nameOf(src);
+ if(!n||t.dataset.b64)return;t.dataset.b64='1';
+ load(n).then(function(d){t.src=d;if(t.tagName==='VIDEO'&&t.load)t.load();}).catch(function(){});
+}
+document.addEventListener('error',function(e){
+ var t=e.target;
+ if(t&&(t.tagName==='IMG'||t.tagName==='VIDEO'||t.tagName==='SOURCE'))fixImg(t);
+},true);
+function fixBg(el){
+ if(!el.style||!el.style.backgroundImage)return;
+ var bg=el.style.backgroundImage;
+ if(bg.indexOf('assets/')<0||el.dataset.b64bg)return;
+ var m=bg.match(/url\(["']?([^"')]+)["']?\)/);if(!m)return;
+ var n=nameOf(m[1]);if(!n)return;el.dataset.b64bg='1';
+ load(n).then(function(d){el.style.backgroundImage='url("'+d+'")';}).catch(function(){});
+}
+function scan(node){
+ if(node.nodeType!==1)return;
+ if(node.tagName==='IMG'||node.tagName==='VIDEO')fixImg(node);
+ fixBg(node);
+ if(node.querySelectorAll){
+  node.querySelectorAll('img,video').forEach(fixImg);
+  node.querySelectorAll('[style*="assets/"]').forEach(fixBg);
+ }
+}
+new MutationObserver(function(muts){
+ muts.forEach(function(mu){
+  if(mu.type==='attributes'){fixBg(mu.target);if(mu.target.tagName==='IMG')fixImg(mu.target);}
+  mu.addedNodes&&mu.addedNodes.forEach(scan);
+ });
+}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['style','src']});
+var origFetch=window.fetch;
+window.fetch=function(input,init){
+ var url=typeof input==='string'?input:(input&&input.url)||'';
+ var n=/assets\//.test(url)?nameOf(url):null;
+ if(n)return load(n).then(function(d){return origFetch(d);});
+ return origFetch.apply(this,arguments);
+};
+})();
+</script>
 </head>
 <body>
 <nav class="wiki-bar" aria-label="世界観Wikiへのリンク">
-  <a href="../shi-jie-guan-wiki/"><span aria-hidden="true">‹</span> 世界観Wikiで天河さたんを見る</a>
+  <a href="wiki.html"><span aria-hidden="true">‹</span> 世界観Wikiで天河さたんを見る</a>
   <span class="where">こすもきゃっと</span>
 </nav>
 
@@ -420,7 +474,7 @@ function profileHTML() {
     "<p>アイドルしながら被写体・撮影会のお仕事も定期的にやってます！</p>" +
     "<p>フォトエッセイZINE「余白」出してます！</p>" +
     "<p>服と散歩と芸人さんが好き！</p>" +
-    '<a class="link" href="../kosumokiyatuto-gong-shi-homupezi/">' + icon("link", 14) + "こすもきゃっと公式サイト</a></div>";
+    '<a class="link" href="cosmo.html">' + icon("link", 14) + "こすもきゃっと公式サイト</a></div>";
 
   h += '<div class="actions">' +
     '<button type="button" class="btn-follow' + (state.following ? " on" : "") + '" data-act="follow" aria-pressed="' + state.following + '">' +
