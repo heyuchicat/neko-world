@@ -1,0 +1,15 @@
+name = "neko-image-studio-relay"
+main = "worker.js"
+compatibility_date = "2026-01-15"
+
+# Workers AIバインディング（env.AI）。これでブラウザにCloudflareトークンを置かずに済む。
+[ai]
+binding = "AI"
+
+[vars]
+# 追加で許可するオリジン（カンマ区切り）。既定で heyuchicat.github.io と localhost は許可済み。
+ALLOWED_ORIGINS = ""
+
+# 任意だが推奨: 中継トークンをシークレットとして設定する
+#   npx wrangler secret put RELAY_TOKEN
+# 設定したら、Image Studio設定画面の「中継トークン」にも同じ値を入れる。

@@ -37,6 +37,7 @@ summary{cursor:pointer;font-weight:700}pre{white-space:pre-wrap;word-break:break
 <script>
 'use strict';
 /* ===== 純粋ロジック（Wiki解析・プロンプト構築） ===== */
+const CF_MODEL='@cf/black-forest-labs/flux-2-klein-4b';
 const MODELS=['gemini-nano-banana-3','gemini-nano-banana-2.1','gemini-3.1-flash-lite-image','gemini-3-pro-image','gemini-3.1-flash-image','gemini-2.5-flash-image'];
 const STYLE_REFS=[{"id":"insta:3","source":"insta","title":"フォトエッセイZINE「余白」発売しました！","date":"2024年10月","file":"satan-yohaku-v2-p01.jpg","past":false},{"id":"insta:21","source":"insta","title":"【お知らせ】","date":"2025年2月","file":"satan-insta-debut.jpg","past":false},{"id":"insta:29","source":"insta","title":"花見した？","date":"2026年4月","file":"satan-insta-hanami.jpg","past":false},{"id":"insta:60","source":"insta","title":"冬の星座ってどんなのある？","date":"1日前","file":"satan-insta-fuyu-seiza.jpg","past":true},{"id":"insta:64","source":"insta","title":"仲良すぎ？？？","date":"3日前","file":"satan-insta-nakayoshi.jpg","past":true},{"id":"insta:20","source":"insta","title":"どっちがどっち？","date":"6日前","file":"satan-insta-rainbow-pan.jpg","past":false},{"id":"insta:68","source":"insta","title":"久々こはくだよー！","date":"9日前","file":"satan-insta-kohaku.jpg","past":false},{"id":"insta:23","source":"insta","title":"1人だと寒さが際立つ","date":"12日前","file":"satan-insta-samusa.jpg","past":false},{"id":"insta:75","source":"insta","title":"あったかいぞ","date":"15日前","file":"satan-insta-satabi-atatakai.jpg","past":false},{"id":"insta:19","source":"insta","title":"みんなもう新作飲んだ？","date":"18日前","file":"satan-insta-starbucks.jpg","past":false},{"id":"insta:63","source":"insta","title":"ステージは一番輝ける場所","date":"21日前","file":"satan-insta-stage.jpg","past":false},{"id":"insta:80","source":"insta","title":"秋だね","date":"24日前","file":"satan-insta-aki-dane.jpg","past":false},{"id":"insta:56","source":"insta","title":"POP SHOT","date":"27日前","file":"satan-insta-pop-shot.jpg","past":true},{"id":"insta:44","source":"insta","title":"冷たいのに、ずっと触ってたい","date":"30日前","file":"satan-insta-yuki.jpg","past":true},{"id":"insta:62","source":"insta","title":"さたんきゃっと(=^x^=)","date":"33日前","file":"satan-insta-satan-cat.jpg","past":false},{"id":"insta:18","source":"insta","title":"大好きなダウ90000の道上さんと忽那さん！！","date":"36日前","file":"satan-insta-daw90000.jpg","past":false},{"id":"insta:38","source":"insta","title":"痩せなきゃとか言ってるのについついね？","date":"39日前","file":"satan-insta-ramen.jpg","past":false},{"id":"insta:74","source":"insta","title":"りりの行きつけのお店なんだって！すごー！","date":"42日前","file":"satan-insta-riri-omise.jpg","past":false},{"id":"insta:45","source":"insta","title":"一緒に待とう？","date":"45日前","file":"satan-insta-laundry.jpg","past":true},{"id":"insta:22","source":"insta","title":"太ったかも","date":"48日前","file":"satan-insta-futotta.jpg","past":false},{"id":"insta:46","source":"insta","title":"秋って、読書が進むよね？","date":"51日前","file":"satan-insta-icho.jpg","past":false},{"id":"insta:70","source":"insta","title":"似合う？","date":"54日前","file":"satan-insta-yuka-niau.jpg","past":false},{"id":"insta:81","source":"insta","title":"ふーん","date":"57日前","file":"satan-insta-fuun.jpg","past":false},{"id":"insta:78","source":"insta","title":"オシャレ？","date":"60日前","file":"satan-insta-satabi-oshare.jpg","past":false},{"id":"insta:39","source":"insta","title":"濃厚🤍","date":"63日前","file":"satan-insta-kaki.jpg","past":false},{"id":"insta:40","source":"insta","title":"はやく夏来ないかな☀️","date":"66日前","file":"satan-insta-natsu.jpg","past":true},{"id":"insta:47","source":"insta","title":"大人？","date":"69日前","file":"satan-insta-aki-yakei.jpg","past":true},{"id":"insta:65","source":"insta","title":"今回の衣装めっちゃかわいい！","date":"72日前","file":"satan-insta-ishou.jpg","past":false},{"id":"insta:33","source":"insta","title":"今年こそは優勝？？","date":"75日前","file":"satan-insta-yusho.jpg","past":false},{"id":"insta:34","source":"insta","title":"すっかり秋だね","date":"78日前","file":"satan-insta-aki.jpg","past":false},{"id":"insta:73","source":"insta","title":"♊️双子コーデ♊️","date":"81日前","file":"satan-insta-riri-futago.jpg","past":false},{"id":"insta:57","source":"insta","title":"この世界に1人でも","date":"84日前","file":"satan-insta-hitori.jpg","past":false},{"id":"insta:25","source":"insta","title":"おひさしぶり","date":"87日前","file":"satan-insta-ohisashiburi.jpg","past":false},{"id":"insta:84","source":"insta","title":"昔からの友達とデート🤍","date":"105日前","file":"satan-insta-ramu-date.jpg","past":false},{"id":"insta:26","source":"insta","title":"ヘッドホン買った🎧","date":"108日前","file":"satan-insta-headphones.jpg","past":false},{"id":"insta:79","source":"insta","title":"この生き物の名前わかる？","date":"111日前","file":"satan-insta-ikimono.jpg","past":false},{"id":"insta:48","source":"insta","title":"ずっと見てられる","date":"113日前","file":"satan-insta-kurage.jpg","past":true},{"id":"insta:27","source":"insta","title":"欲しかったやつ！！！1発でゲット！！！","date":"116日前","file":"satan-insta-gacha.jpg","past":false},{"id":"insta:71","source":"insta","title":"おいでよ","date":"118日前","file":"satan-insta-yuka-oideyo.jpg","past":false},{"id":"insta:28","source":"insta","title":"温もり足らない","date":"121日前","file":"satan-insta-nukumori.jpg","past":false},{"id":"insta:41","source":"insta","title":"このままずっと乗って行こう","date":"123日前","file":"satan-insta-densha.jpg","past":false},{"id":"insta:76","source":"insta","title":"このあとライブだよ！？","date":"126日前","file":"satan-insta-satabi-live.jpg","past":false},{"id":"insta:55","source":"insta","title":"選べないな","date":"128日前","file":"satan-insta-erabenai.jpg","past":true},{"id":"insta:61","source":"insta","title":"4人の写真意外とレア？","date":"131日前","file":"satan-insta-yonin.jpg","past":false},{"id":"insta:30","source":"insta","title":"八重歯でも好き？","date":"133日前","file":"satan-insta-yaeba.jpg","past":false},{"id":"insta:49","source":"insta","title":"夜の路地、なんか好き","date":"136日前","file":"satan-insta-roji.jpg","past":true},{"id":"insta:31","source":"insta","title":"逆小顔効果","date":"138日前","file":"satan-insta-gyaku-kogao.jpg","past":false},{"id":"insta:50","source":"insta","title":"色のない日も悪くない","date":"141日前","file":"satan-insta-kouka.jpg","past":false},{"id":"insta:24","source":"insta","title":"こういうのすき？","date":"143日前","file":"satan-insta-cream-soda.jpg","past":false},{"id":"insta:51","source":"insta","title":"笑いすぎて夕日見逃した","date":"146日前","file":"satan-insta-yuhi-oka.jpg","past":false},{"id":"insta:42","source":"insta","title":"またこの髪色したいな","date":"148日前","file":"satan-insta-kami-iro.jpg","past":true},{"id":"insta:35","source":"insta","title":"ねむたい💤","date":"151日前","file":"satan-insta-nemutai.jpg","past":false},{"id":"insta:32","source":"insta","title":"待ってるよ","date":"153日前","file":"satan-insta-matteru.jpg","past":false},{"id":"insta:77","source":"insta","title":"結局トリキ","date":"156日前","file":"satan-insta-satabi-toriki.jpg","past":false},{"id":"insta:83","source":"insta","title":"暑くて熱い季節だね","date":"2026年7月","file":"satan-insta-atsukute.jpg","past":false},{"id":"insta:59","source":"insta","title":"花火始まるってよ","date":"2026年7月","file":"satan-insta-hanabi.jpg","past":true},{"id":"insta:72","source":"insta","title":"りりから服貸してもらったよ","date":"2026年7月","file":"satan-insta-riri-karimono.jpg","past":false},{"id":"insta:66","source":"insta","title":"鏡詐欺","date":"2026年7月","file":"satan-insta-kagami.jpg","past":false},{"id":"insta:82","source":"insta","title":"押し倒されました","date":"168日前","file":"satan-insta-oshitaosareta.jpg","past":false},{"id":"insta:36","source":"insta","title":"【お知らせ】","date":"171日前","file":"satan-insta-karaoke-dam.jpg","past":false},{"id":"insta:37","source":"insta","title":"子どもの頃の私へ","date":"174日前","file":"satan-insta-ooo.jpg","past":false},{"id":"insta:52","source":"insta","title":"裸足がいちばん気持ちいい","date":"177日前","file":"satan-insta-umi.jpg","past":false},{"id":"insta:43","source":"insta","title":"以前出したZINEから1枚📷","date":"180日前","file":"satan-insta-zine.jpg","past":true},{"id":"insta:67","source":"insta","title":"ハート受け取ってくれる？🤍","date":"2026年6月","file":"satan-insta-heart.jpg","past":false},{"id":"insta:53","source":"insta","title":"雨の日は紫陽花が主役","date":"2026年6月","file":"satan-insta-ajisai.jpg","past":false},{"id":"insta:58","source":"insta","title":"温室育ち？","date":"2026年5月","file":"satan-insta-onshitsu.jpg","past":true},{"id":"insta:54","source":"insta","title":"桜、もう散っちゃうね","date":"2026年4月","file":"satan-insta-sakura.jpg","past":false},{"id":"insta:69","source":"insta","title":"すっかり暖かいね","date":"2026年4月","file":"satan-insta-yuka-atatakai.jpg","past":false},{"id":"album:1","source":"album","title":"ライブ前のいたずら","date":"","file":"album-01.webp","past":false},{"id":"album:2","source":"album","title":"久々の休日","date":"","file":"album-02.webp","past":false},{"id":"album:3","source":"album","title":"勇気の一歩","date":"","file":"album-03.webp","past":false},{"id":"album:4","source":"album","title":"かつてのステージ","date":"","file":"album-04.webp","past":false},{"id":"album:5","source":"album","title":"お見通し","date":"","file":"album-05.webp","past":false},{"id":"album:6","source":"album","title":"結果オーライ","date":"","file":"album-06.webp","past":false},{"id":"album:7","source":"album","title":"ママ、うしろ！","date":"","file":"album-07.webp","past":false},{"id":"album:8","source":"album","title":"笑顔は世界共通","date":"","file":"album-08.webp","past":false},{"id":"album:9","source":"album","title":"まだダメ！","date":"","file":"album-09.webp","past":false},{"id":"album:10","source":"album","title":"パパは心配性","date":"","file":"album-10.webp","past":false},{"id":"album:11","source":"album","title":"未来の先生","date":"","file":"album-11.webp","past":false},{"id":"album:12","source":"album","title":"インプットアウトプット","date":"","file":"album-12.webp","past":false},{"id":"album:13","source":"album","title":"メイク男子爆誕？","date":"","file":"album-13.webp","past":false},{"id":"album:14","source":"album","title":"気高き女王の愛情","date":"","file":"album-14.webp","past":false},{"id":"album:15","source":"album","title":"先輩はよくモテる","date":"","file":"album-15.webp","past":false},{"id":"album:16","source":"album","title":"お仕事ですから","date":"","file":"album-16.webp","past":false},{"id":"album:17","source":"album","title":"今夜も夜は長い","date":"","file":"album-17.webp","past":false}];
 const STYLE_PRESETS={'ミックス定番':['insta:20','insta:63','album:15','album:16'],'さたんインスタ定番':['insta:20','insta:63','insta:68','insta:75'],'アルバム定番':['album:3','album:15','album:16','album:17']};
@@ -159,12 +160,13 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const ls={get(k,d){try{const v=localStorage.getItem('nis_'+k);return v?JSON.parse(v):d}catch(e){return d}},
 set(k,v){localStorage.setItem('nis_'+k,JSON.stringify(v))}};
 let settings=Object.assign({wiki_url:DEFAULT_WIKI,default_model:'gemini-nano-banana-2.1',
-verify_model:'gemini-3.5-flash-lite',daily_limit:0,monthly_budget_usd:0},ls.get('settings',{}));
+verify_model:'gemini-3.5-flash-lite',daily_limit:0,monthly_budget_usd:0,
+engine:'cloudflare',cf_worker_url:''},ls.get('settings',{}));
 let supplements=ls.get('supplements',{});
 let usage=ls.get('usage',[]);
 let chars=[],articlesCount=0,syncInfo=ls.get('syncInfo',null);
 const state={tab:'gen',sel:[],q:'',place:'',sit:'',style:'さたんInstagram風の柔らかい日常アニメ',
-aspect:'4:3',res:'1K',model:settings.default_model,outfits:{},expr:{},extra:'',
+aspect:'4:3',res:'1K',model:settings.default_model,engine:settings.engine||'cloudflare',outfits:{},expr:{},extra:'',
 prompt:'',result:null,ideas:[],edit:'',verify:'',extraImages:[],galQ:'',galFav:false,galStatus:'',styleSel:ls.get('styleSel',null)??STYLE_PRESETS['ミックス定番'].slice(),styleStrength:ls.get('styleStrength','標準'),styleTab:'insta',styleQ:''};
 let gens=[],userRefs=[];
 const refCache=new Map();
@@ -266,13 +268,79 @@ if(state.outfits[slug])pick=refs.find(r=>r.label===state.outfits[slug]);
 if(!pick)pick=refs[0];
 if(pick)out.push({slug,title:c.title,ref:pick})}
 return out.slice(0,14)}
-function checkBudget(){
+function checkBudget(engine){
 const today=new Date().toISOString().slice(0,10),month=today.slice(0,7);
 const n=usage.filter(u=>u.kind==='generate'&&u.ok&&u.created.startsWith(today)).length;
 const cost=usage.filter(u=>u.created.startsWith(month)).reduce((s,u)=>s+(u.est_cost||0),0);
 if(settings.daily_limit&&n>=settings.daily_limit)throw new Error('1日の生成上限（'+settings.daily_limit+'回）');
-if(settings.monthly_budget_usd&&cost>=settings.monthly_budget_usd)
+if(engine!=='cloudflare'&&settings.monthly_budget_usd&&cost>=settings.monthly_budget_usd)
 throw new Error('月予算上限（$'+settings.monthly_budget_usd+'）')}
+function cfRelayToken(){return localStorage.getItem('nis_cf_relay_token')||''}
+function cfDimensions(aspect,resolution){
+const longEdge={'1K':1024,'2K':1536,'4K':1920}[resolution]||1024;
+const m=String(aspect).split(':').map(Number);
+const aw=m[0]||4,ah=m[1]||3;let w,h;
+if(aw>=ah){w=longEdge;h=Math.round(longEdge*ah/aw)}else{w=Math.round(longEdge*aw/ah);h=longEdge}
+return{w:Math.max(256,Math.min(1920,w)),h:Math.max(256,Math.min(1920,h))}}
+function dataUriBlob(u){const s=splitDataUri(u);const bin=atob(s.b64);
+const bytes=new Uint8Array(bin.length);
+for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+return new Blob([bytes],{type:s.mime})}
+/* 参照画像を512x512未満（511px以下）へ自動縮小 */
+async function shrinkBlobForCf(dataUri){
+const blob=dataUriBlob(dataUri);
+const bmp=await createImageBitmap(blob).catch(()=>null);
+if(!bmp)return blob;
+if(Math.max(bmp.width,bmp.height)<=511)return blob;
+const scale=511/Math.max(bmp.width,bmp.height);
+const canvas=document.createElement('canvas');
+canvas.width=Math.max(1,Math.round(bmp.width*scale));
+canvas.height=Math.max(1,Math.round(bmp.height*scale));
+const ctx=canvas.getContext('2d');
+ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.drawImage(bmp,0,0,canvas.width,canvas.height);
+return await new Promise(res=>canvas.toBlob(b=>res(b||blob),'image/png'))}
+function cfPrompt(promptText,images){
+if(!images.length)return promptText;
+const lines=['Reference images (refer to them by index):'];
+images.forEach((im,i)=>lines.push('- image '+i+': '+(im.caption||(im.slug+' / '+im.label))));
+lines.push("Keep each character's identity from their reference image. Style references are for art style only; do not copy their composition, people, or outfits.");
+return lines.join('\n')+'\n\n'+promptText}
+async function cloudflare(promptText,images,aspect,resolution){
+const url=(settings.cf_worker_url||'').trim().replace(/\/+$/,'');
+if(!url)throw new Error('Cloudflare Worker中継URLが未設定です。設定タブで自分のWorker URLを入れてください（作り方は設定タブの案内参照）');
+if(!/^https:\/\//.test(url)&&!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(url))
+throw new Error('中継URLはhttps://で始まるWorkerのURLを入れてください');
+const picked=images.slice(0,4);
+const dim=cfDimensions(aspect,resolution);
+const form=new FormData();
+form.append('prompt',cfPrompt(promptText,picked));
+form.append('width',String(dim.w));form.append('height',String(dim.h));
+for(let i=0;i<picked.length;i++){
+const blob=await shrinkBlobForCf(picked[i].dataUri);
+form.append('input_image_'+i,blob,'input_image_'+i+'.png')}
+const headers={};
+const token=cfRelayToken();
+if(token)headers['X-Relay-Token']=token;
+const ctrl=new AbortController();const to=setTimeout(()=>ctrl.abort(),180000);
+let r;
+try{r=await fetch(url,{method:'POST',headers,body:form,signal:ctrl.signal})}
+catch(e){clearTimeout(to);
+throw new Error('中継Workerに接続できません（'+errText(e)+'）。Worker URLとデプロイ状態を確認してください')}
+clearTimeout(to);
+if(r.status===429){const t=await r.text();
+throw new Error('Cloudflare無料枠の上限（429）。毎日10,000 Neurons、UTC 0時（日本時間9時）にリセットされます。詳細: '+t.slice(0,300))}
+if(r.status===401)throw new Error('中継トークンが一致しません。設定タブの中継トークンを確認してください');
+const ct=r.headers.get('content-type')||'';
+if(!r.ok){const t=await r.text();
+throw new Error('Cloudflareエラー '+r.status+': '+t.slice(0,400))}
+if(ct.startsWith('image/')){
+const blob=await r.blob();
+return{img:await fileDataUri(blob),text:'',usage:{}}}
+const j=await r.json().catch(()=>null);
+const img=j&&((j.result&&j.result.image)||j.image);
+if(!img)throw new Error('Cloudflareから画像が返りませんでした');
+return{img:img.startsWith('data:')?img:'data:image/png;base64,'+img,text:'',usage:{}}}
 async function gemini(model,promptText,images,aspect,resolution,imageOut){
 const key=apiKey();const kp=keyProblem(key);
 if(kp)throw new Error(kp+'（キーはこのブラウザだけに保存されます）');
@@ -308,32 +376,46 @@ throw lastErr||new Error('生成失敗')}
 function splitDataUri(u){const m=u.match(/^data:([^;]+);base64,(.*)$/s);
 return{mime:m?m[1]:'image/png',b64:m?m[2]:u}}
 async function saveGen(dataUri,meta){
-const rec=Object.assign({created:new Date().toISOString(),model:state.model,
+const rec=Object.assign({created:new Date().toISOString(),model:meta.model||state.model,
 prompt:'',characters:state.sel.slice(),place:state.place,situation:state.sit,
 favorite:0,status:'none',parentId:null,dataUri},meta);
 rec.id=await idbPut('gens',rec);
 usage.push({created:rec.created,model:rec.model,kind:meta.kind||'generate',ok:1,
-images:1,est_cost:0.039});ls.set('usage',usage);
+images:1,est_cost:rec.model===CF_MODEL?0:0.039});ls.set('usage',usage);
 await loadLocal();return gens.find(g=>g.id===rec.id)||rec}
 async function doGenerate(){
 msg('生成中…');
-try{checkBudget();
+try{checkBudget(state.engine);
 const promptText=state.prompt||buildPrompt(reqObj(),charsBySlug(),supplements);
 const styleImgs=[];
 for(const sr of selectedStyleRefs()){const u=await refDataUri(sr);
-styleImgs.push(Object.assign({slug:'style',label:sr.title,
+styleImgs.push(Object.assign({slug:'style',label:sr.title,dataUri:u,
 caption:'画風参考画像（画風・頭身・塗り・色味のみ参考。構図・人物・服装は真似しない）: '+sr.title},
 splitDataUri(u)))}
-const images=[];
+const charImgs=[];
 for(const a of autoRefs()){const u=await refDataUri(a.ref);
-images.push(Object.assign({slug:a.slug,label:a.ref.label},splitDataUri(u)))}
-for(const ex of state.extraImages)
-images.push(Object.assign({slug:'extra',label:ex.name},splitDataUri(ex.dataUri)));
-const allImgs=[...styleImgs,...images].slice(0,14);
+charImgs.push(Object.assign({slug:a.slug,label:a.ref.label,dataUri:u},splitDataUri(u)))}
+const extraImgs=state.extraImages.map(ex=>Object.assign(
+{slug:'extra',label:ex.name,dataUri:ex.dataUri},splitDataUri(ex.dataUri)));
+let allImgs,usedStyle,note='';
+if(state.engine==='cloudflare'){
+/* 合計4枚: キャラ参照を優先（画風がある時は最大3枚）、残り枠に画風→追加参照 */
+const charKeep=charImgs.slice(0,styleImgs.length?3:4);
+const styleKeep=styleImgs.slice(0,Math.max(0,4-charKeep.length));
+const extraKeep=extraImgs.slice(0,Math.max(0,4-charKeep.length-styleKeep.length));
+allImgs=[...styleKeep,...charKeep,...extraKeep];usedStyle=styleKeep.length;
+const dropped=(styleImgs.length-styleKeep.length)+(charImgs.length-charKeep.length)+(extraImgs.length-extraKeep.length);
+if(dropped>0)note='／上限4枚のため参照'+dropped+'枚は送っていません';
+const r=await cloudflare(promptText,allImgs,state.aspect,state.res);
+state.result=await saveGen(r.img,{prompt:promptText,kind:'generate',model:CF_MODEL,
+styleRefs:state.styleSel.slice(),styleStrength:state.styleStrength});
+msg('生成完了（Cloudflare無料・画風参考'+usedStyle+'枚＋参照画像'+(allImgs.length-usedStyle)+'枚'+note+'）');
+}else{
+allImgs=[...styleImgs,...charImgs,...extraImgs].slice(0,14);usedStyle=styleImgs.length;
 const r=await gemini(state.model,promptText,allImgs,state.aspect,state.res,true);
 state.result=await saveGen(r.img,{prompt:promptText,kind:'generate',
 styleRefs:state.styleSel.slice(),styleStrength:state.styleStrength});
-msg('生成完了（画風参考'+styleImgs.length+'枚＋参照画像'+(allImgs.length-styleImgs.length)+'枚）')}
+msg('生成完了（画風参考'+usedStyle+'枚＋参照画像'+(allImgs.length-usedStyle)+'枚）')}}
 catch(e){msg(errText(e))}render()}
 /* 描画 */
 function render(){
@@ -422,10 +504,14 @@ stylePickerHtml()+
 '<label>追加の明示指示（最優先）<input id="extra" value="'+esc(state.extra)+'"></label>'+
 '<label>追加参照画像<input type="file" id="extraImg" accept="image/*" multiple></label>'+
 (state.extraImages.length?'<p class="note">追加参照: '+state.extraImages.map(e=>esc(e.name)).join('、')+'</p><button id="clearExtra">追加参照画像を一斉解除</button>':'')+
-'<div class="row"><select id="aspect">'+['1:1','4:3','3:4','16:9','9:16','3:2','2:3']
+'<div class="row"><select id="engine">'+
+'<option value="cloudflare" '+(state.engine==='cloudflare'?'selected':'')+'>無料: Cloudflare FLUX.2 [klein] 4B</option>'+
+'<option value="gemini" '+(state.engine==='gemini'?'selected':'')+'>有料: Gemini Nano Banana</option></select>'+
+'<select id="aspect">'+['1:1','4:3','3:4','16:9','9:16','3:2','2:3']
 .map(a=>'<option '+(state.aspect===a?'selected':'')+'>'+a+'</option>').join('')+'</select>'+
 '<select id="res">'+['1K','2K','4K'].map(a=>'<option '+(state.res===a?'selected':'')+'>'+a+'</option>').join('')+'</select>'+
-'<select id="model">'+MODELS.map(a=>'<option '+(state.model===a?'selected':'')+'>'+a+'</option>').join('')+'</select></div>'+
+'<select id="model" '+(state.engine==='cloudflare'?'disabled':'')+'>'+MODELS.map(a=>'<option '+(state.model===a?'selected':'')+'>'+a+'</option>').join('')+'</select></div>'+
+(state.engine==='cloudflare'?'<p class="note">Cloudflare無料枠（毎日10,000 Neurons、UTC 0時＝日本時間9時リセット）。参照画像は画風＋キャラ＋追加で合計4枚まで（キャラ優先、残り枠に画風）、511px以下へ自動縮小して送ります。中継Worker URLは設定タブで入力してください。</p>':'')+
 '<div class="row"><button id="promptBtn">プロンプト確認</button>'+
 '<button class="primary" id="genBtn">画像生成</button></div>'+
 (state.prompt?'<textarea class="prompt" id="promptText">'+esc(state.prompt)+'</textarea>':'')+
@@ -453,6 +539,7 @@ app.querySelectorAll('[data-expr]').forEach(el=>el.oninput=()=>state.expr[el.dat
 $('#aspect').onchange=e=>state.aspect=e.target.value;
 $('#res').onchange=e=>state.res=e.target.value;
 $('#model').onchange=e=>state.model=e.target.value;
+$('#engine').onchange=e=>{state.engine=e.target.value;settings.engine=state.engine;ls.set('settings',settings);render()};
 const ce=$('#clearExtra');if(ce)ce.onclick=()=>{state.extraImages=[];render()};
 $('#extraImg').onchange=async e=>{for(const f of e.target.files){
 if(!f.type.startsWith('image/')||f.size>20*1024*1024){msg('画像のみ・20MBまで: '+f.name);continue}
@@ -469,15 +556,18 @@ if(state.result){
 $('#edit').oninput=e=>state.edit=e.target.value;
 $('#regenBtn').onclick=doGenerate;
 $('#editBtn').onclick=async()=>{msg('修正中…');
-try{checkBudget();
+try{checkBudget(state.engine);
 const src=splitDataUri(state.result.dataUri);
-const r=await gemini(state.model,
-'添付画像を修正。画風・顔・体型はそのまま。修正指示: '+state.edit,
-[Object.assign({slug:'source',label:'元画像'},src)],state.aspect,state.res,true);
+const editPrompt='添付画像（image 0）を修正。画風・顔・体型はそのまま。修正指示: '+state.edit;
+const srcImg=Object.assign({slug:'source',label:'元画像',dataUri:state.result.dataUri},src);
+const r=state.engine==='cloudflare'
+?await cloudflare(editPrompt,[srcImg],state.aspect,state.res)
+:await gemini(state.model,editPrompt,[srcImg],state.aspect,state.res,true);
 state.result=await saveGen(r.img,{prompt:state.edit,situation:state.edit,
+model:state.engine==='cloudflare'?CF_MODEL:state.model,
 parentId:state.result.id,kind:'edit'});msg('修正完了（前版はギャラリーに残っています）')}
 catch(e){msg(errText(e))}render()};
-$('#verifyBtn').onclick=async()=>{msg('検証中…（追加課金あり）');
+$('#verifyBtn').onclick=async()=>{msg('検証中…（Gemini使用・追加課金あり）');
 try{const src=splitDataUri(state.result.dataUri);
 const r=await gemini(settings.verify_model,
 '生成画像を検証し人数・毛色・顔・身長差・服装・余計な手足・体型・指示一致・世界観整合の問題点を日本語箇条書き。指示:'+
@@ -548,7 +638,24 @@ function renderSettings(app){
 const today=new Date().toISOString().slice(0,10),month=today.slice(0,7);
 const cost=usage.filter(u=>u.created.startsWith(month)).reduce((s,u)=>s+(u.est_cost||0),0);
 app.innerHTML='<section class="form">'+
-'<p>APIキー: '+(apiKey()?'設定済み（このブラウザのみ）':'未設定')+'</p>'+
+'<p>エンジン: '+(state.engine==='cloudflare'?'Cloudflare無料（FLUX.2 [klein] 4B）':'Gemini（有料）')+
+'／中継Worker: '+(settings.cf_worker_url?'設定済み':'未設定')+
+'／Gemini APIキー: '+(apiKey()?'設定済み（このブラウザのみ）':'未設定')+'</p>'+
+'<p class="note">無料エンジンは自分のCloudflareアカウントのWorkers AI無料枠（毎日10,000 Neurons、UTC 0時＝日本時間9時リセット）を使います。ブラウザからCloudflare APIは直接呼べないため、自分のWorkerを1つ中継として置きます（CloudflareトークンはブラウザにもGitHubにも置かれません）。</p>'+
+'<label>Cloudflare Worker中継URL<input id="cfWorkerUrl" placeholder="https://neko-image-studio-relay.あなたの名前.workers.dev" autocapitalize="off" autocorrect="off" spellcheck="false" value="'+esc(settings.cf_worker_url||'')+'"></label>'+
+'<label>中継トークン（WorkerにRELAY_TOKENを設定した場合のみ。このブラウザだけに保存、バックアップに含めません）'+
+'<input type="password" id="cfRelayToken" placeholder="設定した場合のみ入力" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>'+
+'<div class="row"><button id="cfTestBtn">Cloudflare接続テスト</button>'+
+'<button id="cfDelToken">中継トークンを削除</button></div>'+
+'<details><summary>中継Workerの作り方（初回だけ）</summary>'+
+'<p class="note">1. Cloudflareアカウントを作る（無料プラン、カード登録なしでWorkers AI無料枠が使えます）<br>'+
+'2. Wranglerが使える場合: worker.jsとwrangler.tomlを置いて <code>npx wrangler login</code> → <code>npx wrangler deploy</code><br>'+
+'　ダッシュボードの場合: Workers &amp; Pages → Create Worker → 下のコードを貼る → Settings → BindingsでWorkers AIバインディング名 <code>AI</code> を追加 → Deploy<br>'+
+'3. （推奨）<code>npx wrangler secret put RELAY_TOKEN</code> で中継トークンを設定し、上の欄にも同じ値を入れる。未設定だとURLを知る誰でも無料枠を使えます<br>'+
+'4. デプロイされたWorker URLを上の欄に貼って「設定を保存」→「Cloudflare接続テスト」</p>'+
+'<label>worker.js（コピー用）<textarea readonly rows="12" onclick="this.select()">'+esc(worker)+'</textarea></label>'+
+'<label>wrangler.toml（コピー用）<textarea readonly rows="6" onclick="this.select()">name = "neko-image-studio-relay"\nmain = "worker.js"\ncompatibility_date = "2026-01-15"\n\n[ai]\nbinding = "AI"</textarea></label>'+
+'</details>'+
 '<p class="note">画像生成モデル（Nano Banana系）はGemini APIの無料枠がありません。初回から429（上限0）なら、AI Studioでプロジェクトに請求先を紐付け／前払いクレジット（最低$5）が必要です。目安は1Kで約$0.034/枚（2.1・3・2 Lite）。テキスト系の接続テストは無料でも通ることがあります。</p>'+
 '<label>Gemini APIキー（このブラウザのlocalStorageだけに保存。GitHub・ページには置かれません）'+
 '<input type="password" id="apiKey" placeholder="AQ. または AIza… 全部コピー" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>'+
@@ -571,11 +678,28 @@ $('#saveSettings').onclick=()=>{
 const k=cleanKey($('#apiKey').value);
 if(k){const kp=keyProblem(k);if(kp){msg(kp);return}
 localStorage.setItem('nis_api_key',k)}
-settings={wiki_url:$('#wikiUrl').value.trim()||DEFAULT_WIKI,
+const cfToken=$('#cfRelayToken').value.trim();
+if(cfToken)localStorage.setItem('nis_cf_relay_token',cfToken);
+settings=Object.assign({},settings,{wiki_url:$('#wikiUrl').value.trim()||DEFAULT_WIKI,
 default_model:$('#defModel').value.trim(),verify_model:$('#verifyModel').value.trim(),
-daily_limit:+$('#dailyLimit').value||0,monthly_budget_usd:+$('#budget').value||0};
+daily_limit:+$('#dailyLimit').value||0,monthly_budget_usd:+$('#budget').value||0,
+engine:state.engine,cf_worker_url:$('#cfWorkerUrl').value.trim().replace(/\/+$/,'')});
 ls.set('settings',settings);state.model=settings.default_model;
 msg('設定を保存しました');render()};
+$('#cfDelToken').onclick=()=>{localStorage.removeItem('nis_cf_relay_token');msg('中継トークンを削除しました');render()};
+$('#cfTestBtn').onclick=async()=>{
+const typedUrl=$('#cfWorkerUrl').value.trim().replace(/\/+$/,'');
+if(typedUrl){settings.cf_worker_url=typedUrl;ls.set('settings',settings)}
+const typedToken=$('#cfRelayToken').value.trim();
+if(typedToken)localStorage.setItem('nis_cf_relay_token',typedToken);
+const url=(settings.cf_worker_url||'').trim();
+if(!url){msg('中継Worker URLが未設定です。上の欄に入れてください');return}
+msg('Cloudflare接続テスト中…');
+try{const r=await fetch(url,{method:'GET'});
+const j=await r.json().catch(()=>null);
+if(r.ok&&j&&j.ok)msg('接続OK。中継Worker稼働中（モデル: '+(j.model||CF_MODEL)+'）。無料枠で生成できます');
+else msg('接続失敗 '+r.status+'。Worker URLとデプロイ状態、AIバインディングを確認してください')}
+catch(e){msg('接続失敗: '+errText(e)+'。Worker URLを確認してください')}};
 $('#delKey').onclick=()=>{localStorage.removeItem('nis_api_key');msg('キーを削除しました');render()};
 $('#testBtn').onclick=async()=>{
 const typed=cleanKey($('#apiKey').value);
