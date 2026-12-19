@@ -38,6 +38,9 @@ summary{cursor:pointer;font-weight:700}pre{white-space:pre-wrap;word-break:break
 'use strict';
 /* ===== 純粋ロジック（Wiki解析・プロンプト構築） ===== */
 const MODELS=['gemini-nano-banana-3','gemini-nano-banana-2.1','gemini-3.1-flash-lite-image','gemini-3-pro-image','gemini-3.1-flash-image','gemini-2.5-flash-image'];
+const STYLE_REFS=[{"id":"insta:3","source":"insta","title":"フォトエッセイZINE「余白」発売しました！","date":"2024年10月","file":"satan-yohaku-v2-p01.jpg","past":false},{"id":"insta:21","source":"insta","title":"【お知らせ】","date":"2025年2月","file":"satan-insta-debut.jpg","past":false},{"id":"insta:29","source":"insta","title":"花見した？","date":"2026年4月","file":"satan-insta-hanami.jpg","past":false},{"id":"insta:60","source":"insta","title":"冬の星座ってどんなのある？","date":"1日前","file":"satan-insta-fuyu-seiza.jpg","past":true},{"id":"insta:64","source":"insta","title":"仲良すぎ？？？","date":"3日前","file":"satan-insta-nakayoshi.jpg","past":true},{"id":"insta:20","source":"insta","title":"どっちがどっち？","date":"6日前","file":"satan-insta-rainbow-pan.jpg","past":false},{"id":"insta:68","source":"insta","title":"久々こはくだよー！","date":"9日前","file":"satan-insta-kohaku.jpg","past":false},{"id":"insta:23","source":"insta","title":"1人だと寒さが際立つ","date":"12日前","file":"satan-insta-samusa.jpg","past":false},{"id":"insta:75","source":"insta","title":"あったかいぞ","date":"15日前","file":"satan-insta-satabi-atatakai.jpg","past":false},{"id":"insta:19","source":"insta","title":"みんなもう新作飲んだ？","date":"18日前","file":"satan-insta-starbucks.jpg","past":false},{"id":"insta:63","source":"insta","title":"ステージは一番輝ける場所","date":"21日前","file":"satan-insta-stage.jpg","past":false},{"id":"insta:80","source":"insta","title":"秋だね","date":"24日前","file":"satan-insta-aki-dane.jpg","past":false},{"id":"insta:56","source":"insta","title":"POP SHOT","date":"27日前","file":"satan-insta-pop-shot.jpg","past":true},{"id":"insta:44","source":"insta","title":"冷たいのに、ずっと触ってたい","date":"30日前","file":"satan-insta-yuki.jpg","past":true},{"id":"insta:62","source":"insta","title":"さたんきゃっと(=^x^=)","date":"33日前","file":"satan-insta-satan-cat.jpg","past":false},{"id":"insta:18","source":"insta","title":"大好きなダウ90000の道上さんと忽那さん！！","date":"36日前","file":"satan-insta-daw90000.jpg","past":false},{"id":"insta:38","source":"insta","title":"痩せなきゃとか言ってるのについついね？","date":"39日前","file":"satan-insta-ramen.jpg","past":false},{"id":"insta:74","source":"insta","title":"りりの行きつけのお店なんだって！すごー！","date":"42日前","file":"satan-insta-riri-omise.jpg","past":false},{"id":"insta:45","source":"insta","title":"一緒に待とう？","date":"45日前","file":"satan-insta-laundry.jpg","past":true},{"id":"insta:22","source":"insta","title":"太ったかも","date":"48日前","file":"satan-insta-futotta.jpg","past":false},{"id":"insta:46","source":"insta","title":"秋って、読書が進むよね？","date":"51日前","file":"satan-insta-icho.jpg","past":false},{"id":"insta:70","source":"insta","title":"似合う？","date":"54日前","file":"satan-insta-yuka-niau.jpg","past":false},{"id":"insta:81","source":"insta","title":"ふーん","date":"57日前","file":"satan-insta-fuun.jpg","past":false},{"id":"insta:78","source":"insta","title":"オシャレ？","date":"60日前","file":"satan-insta-satabi-oshare.jpg","past":false},{"id":"insta:39","source":"insta","title":"濃厚🤍","date":"63日前","file":"satan-insta-kaki.jpg","past":false},{"id":"insta:40","source":"insta","title":"はやく夏来ないかな☀️","date":"66日前","file":"satan-insta-natsu.jpg","past":true},{"id":"insta:47","source":"insta","title":"大人？","date":"69日前","file":"satan-insta-aki-yakei.jpg","past":true},{"id":"insta:65","source":"insta","title":"今回の衣装めっちゃかわいい！","date":"72日前","file":"satan-insta-ishou.jpg","past":false},{"id":"insta:33","source":"insta","title":"今年こそは優勝？？","date":"75日前","file":"satan-insta-yusho.jpg","past":false},{"id":"insta:34","source":"insta","title":"すっかり秋だね","date":"78日前","file":"satan-insta-aki.jpg","past":false},{"id":"insta:73","source":"insta","title":"♊️双子コーデ♊️","date":"81日前","file":"satan-insta-riri-futago.jpg","past":false},{"id":"insta:57","source":"insta","title":"この世界に1人でも","date":"84日前","file":"satan-insta-hitori.jpg","past":false},{"id":"insta:25","source":"insta","title":"おひさしぶり","date":"87日前","file":"satan-insta-ohisashiburi.jpg","past":false},{"id":"insta:84","source":"insta","title":"昔からの友達とデート🤍","date":"105日前","file":"satan-insta-ramu-date.jpg","past":false},{"id":"insta:26","source":"insta","title":"ヘッドホン買った🎧","date":"108日前","file":"satan-insta-headphones.jpg","past":false},{"id":"insta:79","source":"insta","title":"この生き物の名前わかる？","date":"111日前","file":"satan-insta-ikimono.jpg","past":false},{"id":"insta:48","source":"insta","title":"ずっと見てられる","date":"113日前","file":"satan-insta-kurage.jpg","past":true},{"id":"insta:27","source":"insta","title":"欲しかったやつ！！！1発でゲット！！！","date":"116日前","file":"satan-insta-gacha.jpg","past":false},{"id":"insta:71","source":"insta","title":"おいでよ","date":"118日前","file":"satan-insta-yuka-oideyo.jpg","past":false},{"id":"insta:28","source":"insta","title":"温もり足らない","date":"121日前","file":"satan-insta-nukumori.jpg","past":false},{"id":"insta:41","source":"insta","title":"このままずっと乗って行こう","date":"123日前","file":"satan-insta-densha.jpg","past":false},{"id":"insta:76","source":"insta","title":"このあとライブだよ！？","date":"126日前","file":"satan-insta-satabi-live.jpg","past":false},{"id":"insta:55","source":"insta","title":"選べないな","date":"128日前","file":"satan-insta-erabenai.jpg","past":true},{"id":"insta:61","source":"insta","title":"4人の写真意外とレア？","date":"131日前","file":"satan-insta-yonin.jpg","past":false},{"id":"insta:30","source":"insta","title":"八重歯でも好き？","date":"133日前","file":"satan-insta-yaeba.jpg","past":false},{"id":"insta:49","source":"insta","title":"夜の路地、なんか好き","date":"136日前","file":"satan-insta-roji.jpg","past":true},{"id":"insta:31","source":"insta","title":"逆小顔効果","date":"138日前","file":"satan-insta-gyaku-kogao.jpg","past":false},{"id":"insta:50","source":"insta","title":"色のない日も悪くない","date":"141日前","file":"satan-insta-kouka.jpg","past":false},{"id":"insta:24","source":"insta","title":"こういうのすき？","date":"143日前","file":"satan-insta-cream-soda.jpg","past":false},{"id":"insta:51","source":"insta","title":"笑いすぎて夕日見逃した","date":"146日前","file":"satan-insta-yuhi-oka.jpg","past":false},{"id":"insta:42","source":"insta","title":"またこの髪色したいな","date":"148日前","file":"satan-insta-kami-iro.jpg","past":true},{"id":"insta:35","source":"insta","title":"ねむたい💤","date":"151日前","file":"satan-insta-nemutai.jpg","past":false},{"id":"insta:32","source":"insta","title":"待ってるよ","date":"153日前","file":"satan-insta-matteru.jpg","past":false},{"id":"insta:77","source":"insta","title":"結局トリキ","date":"156日前","file":"satan-insta-satabi-toriki.jpg","past":false},{"id":"insta:83","source":"insta","title":"暑くて熱い季節だね","date":"2026年7月","file":"satan-insta-atsukute.jpg","past":false},{"id":"insta:59","source":"insta","title":"花火始まるってよ","date":"2026年7月","file":"satan-insta-hanabi.jpg","past":true},{"id":"insta:72","source":"insta","title":"りりから服貸してもらったよ","date":"2026年7月","file":"satan-insta-riri-karimono.jpg","past":false},{"id":"insta:66","source":"insta","title":"鏡詐欺","date":"2026年7月","file":"satan-insta-kagami.jpg","past":false},{"id":"insta:82","source":"insta","title":"押し倒されました","date":"168日前","file":"satan-insta-oshitaosareta.jpg","past":false},{"id":"insta:36","source":"insta","title":"【お知らせ】","date":"171日前","file":"satan-insta-karaoke-dam.jpg","past":false},{"id":"insta:37","source":"insta","title":"子どもの頃の私へ","date":"174日前","file":"satan-insta-ooo.jpg","past":false},{"id":"insta:52","source":"insta","title":"裸足がいちばん気持ちいい","date":"177日前","file":"satan-insta-umi.jpg","past":false},{"id":"insta:43","source":"insta","title":"以前出したZINEから1枚📷","date":"180日前","file":"satan-insta-zine.jpg","past":true},{"id":"insta:67","source":"insta","title":"ハート受け取ってくれる？🤍","date":"2026年6月","file":"satan-insta-heart.jpg","past":false},{"id":"insta:53","source":"insta","title":"雨の日は紫陽花が主役","date":"2026年6月","file":"satan-insta-ajisai.jpg","past":false},{"id":"insta:58","source":"insta","title":"温室育ち？","date":"2026年5月","file":"satan-insta-onshitsu.jpg","past":true},{"id":"insta:54","source":"insta","title":"桜、もう散っちゃうね","date":"2026年4月","file":"satan-insta-sakura.jpg","past":false},{"id":"insta:69","source":"insta","title":"すっかり暖かいね","date":"2026年4月","file":"satan-insta-yuka-atatakai.jpg","past":false},{"id":"album:1","source":"album","title":"ライブ前のいたずら","date":"","file":"album-01.webp","past":false},{"id":"album:2","source":"album","title":"久々の休日","date":"","file":"album-02.webp","past":false},{"id":"album:3","source":"album","title":"勇気の一歩","date":"","file":"album-03.webp","past":false},{"id":"album:4","source":"album","title":"かつてのステージ","date":"","file":"album-04.webp","past":false},{"id":"album:5","source":"album","title":"お見通し","date":"","file":"album-05.webp","past":false},{"id":"album:6","source":"album","title":"結果オーライ","date":"","file":"album-06.webp","past":false},{"id":"album:7","source":"album","title":"ママ、うしろ！","date":"","file":"album-07.webp","past":false},{"id":"album:8","source":"album","title":"笑顔は世界共通","date":"","file":"album-08.webp","past":false},{"id":"album:9","source":"album","title":"まだダメ！","date":"","file":"album-09.webp","past":false},{"id":"album:10","source":"album","title":"パパは心配性","date":"","file":"album-10.webp","past":false},{"id":"album:11","source":"album","title":"未来の先生","date":"","file":"album-11.webp","past":false},{"id":"album:12","source":"album","title":"インプットアウトプット","date":"","file":"album-12.webp","past":false},{"id":"album:13","source":"album","title":"メイク男子爆誕？","date":"","file":"album-13.webp","past":false},{"id":"album:14","source":"album","title":"気高き女王の愛情","date":"","file":"album-14.webp","past":false},{"id":"album:15","source":"album","title":"先輩はよくモテる","date":"","file":"album-15.webp","past":false},{"id":"album:16","source":"album","title":"お仕事ですから","date":"","file":"album-16.webp","past":false},{"id":"album:17","source":"album","title":"今夜も夜は長い","date":"","file":"album-17.webp","past":false}];
+const STYLE_PRESETS={'ミックス定番':['insta:20','insta:63','album:15','album:16'],'さたんインスタ定番':['insta:20','insta:63','insta:68','insta:75'],'アルバム定番':['album:3','album:15','album:16','album:17']};
+const STYLE_MAX=4;
 const DEFAULT_WIKI='https://heyuchicat.github.io/neko-world/wiki.html';
 class P{constructor(t,i=0){this.t=t;this.i=i}
 ws(){while(this.i<this.t.length&&' \t\r\n'.includes(this.t[this.i]))this.i++}
@@ -125,6 +128,11 @@ chars.push('■'+c.title+'（'+slug+'） '+c.summary+' '+factS+'\n'+(c.body||'')
 if(req.outfits[slug])chars.push(' 服装指定:'+req.outfits[slug]);
 if(req.expressions[slug])chars.push(' 表情・ポーズ:'+req.expressions[slug])}
 lines.push('\u3010登場キャラクター（外見を勝手に変えない）\u3011\n'+chars.join('\n'));
+if(req.styleRefs&&req.styleRefs.length){
+const strength={'弱め':'画風の方向性だけ軽く参考にする','強め':'画風・頭身・塗りをできるだけ忠実に再現する'}[req.styleStrength]||'画風・頭身・塗りをしっかり合わせる';
+lines.push('\u3010画風参考\u3011添付の画風参考画像'+req.styleRefs.length+'枚（'+
+req.styleRefs.map(r=>(r.source==='album'?'アルバム':r.source==='user'?'自分の参考':'さたんInstagram')+'「'+r.title+'」').join('、')+
+'）の画風に合わせて仕上げる。'+strength+'。合わせるのは画風・頭身・線画・塗り・色味・光の感じだけ。構図・ポーズ・服装・背景・文字は真似しない。画風参考に写っている人物を登場人物として追加しない。キャラクターの顔・毛色・体型などの同一性はキャラクター参照画像と設定を優先する。')}
 lines.push('\u3010相対関係\u3011大人の人間とおっきなねこ族の大人は同じ大きさ。子供・小柄・背が高い設定は例外。顔の大きさは大体みんな同じ。身長差・年齢差・体格差を維持。');
 if(req.place)lines.push('\u3010場所\u3011'+req.place);
 if(req.situation)lines.push('\u3010シチュエーション\u3011'+req.situation);
@@ -142,7 +150,7 @@ const cats=[['日常生活',who+'がお部屋でまったり過ごす午後'],
 ['季節イベント',who+'の季節の行事']];
 return cats.filter(([,t])=>!(past||new Set()).has(t))
 .slice(0,5).map(([category,text])=>({category,text}))}
-globalThis.__core={parseWiki,buildCharacters,buildPrompt,ideasFor,MODELS};
+globalThis.__core={parseWiki,buildCharacters,buildPrompt,ideasFor,MODELS,STYLE_REFS,STYLE_PRESETS,STYLE_MAX};
 
 /* ===== ブラウザ側 ===== */
 if(typeof document!=='undefined'&&document.getElementById('app')){
@@ -157,7 +165,7 @@ let usage=ls.get('usage',[]);
 let chars=[],articlesCount=0,syncInfo=ls.get('syncInfo',null);
 const state={tab:'gen',sel:[],q:'',place:'',sit:'',style:'さたんInstagram風の柔らかい日常アニメ',
 aspect:'4:3',res:'1K',model:settings.default_model,outfits:{},expr:{},extra:'',
-prompt:'',result:null,ideas:[],edit:'',verify:'',extraImages:[],galQ:'',galFav:false,galStatus:''};
+prompt:'',result:null,ideas:[],edit:'',verify:'',extraImages:[],galQ:'',galFav:false,galStatus:'',styleSel:ls.get('styleSel',null)??STYLE_PRESETS['ミックス定番'].slice(),styleStrength:ls.get('styleStrength','標準'),styleTab:'insta',styleQ:''};
 let gens=[],userRefs=[];
 const refCache=new Map();
 function msg(t){$('#msg').innerHTML=t?'<div class="msg">'+esc(t)+'</div>':''}
@@ -222,9 +230,16 @@ const io=new IntersectionObserver(es=>{for(const e of es){if(!e.isIntersecting)c
 io.unobserve(e.target);const f=e.target.dataset.file;if(!f)continue;
 refDataUri({file:f}).then(u=>e.target.src=u).catch(()=>{})}},{rootMargin:'300px'});
 root.querySelectorAll('img[data-file]').forEach(im=>io.observe(im))}
+function styleRefById(id){
+if(id.startsWith('user:')){const r=userRefs.find(x=>'user:'+x.id===id);
+return r?{id,source:'user',title:r.label,dataUri:r.dataUri}:null}
+return STYLE_REFS.find(r=>r.id===id)||null}
+function selectedStyleRefs(){return state.styleSel.map(styleRefById).filter(Boolean).slice(0,STYLE_MAX)}
 function reqObj(){return{characters:state.sel,outfits:state.outfits,expressions:state.expr,
 place:state.place,situation:state.sit,style:state.style,aspect:state.aspect,
-resolution:state.res,extra:state.extra}}
+resolution:state.res,extra:state.extra,
+styleRefs:selectedStyleRefs().map(r=>({source:r.source,title:r.title})),
+styleStrength:state.styleStrength}}
 function autoRefs(){const by=charsBySlug(),out=[];
 for(const slug of state.sel){const c=by[slug];if(!c)continue;
 const refs=allRefs(c);let pick=null;
@@ -243,7 +258,7 @@ async function gemini(model,promptText,images,aspect,resolution,imageOut){
 const key=apiKey();
 if(!key)throw new Error('Gemini APIキーが未設定です。設定タブで入力してください（このブラウザだけに保存されます）');
 const parts=[{text:promptText}];
-for(const im of images){parts.push({text:'参照画像: '+im.slug+' / '+im.label});
+for(const im of images){parts.push({text:im.caption||('参照画像: '+im.slug+' / '+im.label)});
 parts.push({inline_data:{mime_type:im.mime,data:im.b64}})}
 const body={contents:[{parts}]};
 if(imageOut)body.generationConfig={responseModalities:['TEXT','IMAGE'],
@@ -283,14 +298,21 @@ async function doGenerate(){
 msg('生成中…');
 try{checkBudget();
 const promptText=state.prompt||buildPrompt(reqObj(),charsBySlug(),supplements);
+const styleImgs=[];
+for(const sr of selectedStyleRefs()){const u=await refDataUri(sr);
+styleImgs.push(Object.assign({slug:'style',label:sr.title,
+caption:'画風参考画像（画風・頭身・塗り・色味のみ参考。構図・人物・服装は真似しない）: '+sr.title},
+splitDataUri(u)))}
 const images=[];
 for(const a of autoRefs()){const u=await refDataUri(a.ref);
 images.push(Object.assign({slug:a.slug,label:a.ref.label},splitDataUri(u)))}
 for(const ex of state.extraImages)
 images.push(Object.assign({slug:'extra',label:ex.name},splitDataUri(ex.dataUri)));
-const r=await gemini(state.model,promptText,images.slice(0,14),state.aspect,state.res,true);
-state.result=await saveGen(r.img,{prompt:promptText,kind:'generate'});
-msg('生成完了（参照画像'+images.length+'枚）')}
+const allImgs=[...styleImgs,...images].slice(0,14);
+const r=await gemini(state.model,promptText,allImgs,state.aspect,state.res,true);
+state.result=await saveGen(r.img,{prompt:promptText,kind:'generate',
+styleRefs:state.styleSel.slice(),styleStrength:state.styleStrength});
+msg('生成完了（画風参考'+styleImgs.length+'枚＋参照画像'+(allImgs.length-styleImgs.length)+'枚）')}
 catch(e){msg(e.message)}render()}
 /* 描画 */
 function render(){
@@ -303,6 +325,57 @@ else if(state.tab==='chars')renderChars(app);
 else if(state.tab==='gallery')renderGallery(app);
 else renderSettings(app);
 lazyImgs(app)}
+function stylePickerHtml(){
+const sel=selectedStyleRefs();
+const userStyle=userRefs.filter(r=>r.slug==='__style__')
+.map(r=>({id:'user:'+r.id,source:'user',title:r.label,dataUri:r.dataUri}));
+const pool=state.styleTab==='user'?userStyle:
+STYLE_REFS.filter(r=>r.source===state.styleTab&&
+(!state.styleQ||r.title.includes(state.styleQ)));
+return '<details '+(sel.length?'open':'')+'><summary>画風参考（'+sel.length+'/'+STYLE_MAX+'枚選択中）</summary>'+
+'<p class="note">さたんInstagram・アルバムの絵を画風の見本として添付します。合わせるのは画風・頭身・塗り・色味だけで、構図・人物・服装は真似しません。2〜4枚がおすすめです。</p>'+
+'<div class="row">'+Object.keys(STYLE_PRESETS).map(n=>
+'<button data-stylepreset="'+esc(n)+'">'+esc(n)+'</button>').join('')+
+'<button data-styleclear="1">なしにする</button></div>'+
+'<label>画風の効き具合<select id="styleStrength">'+
+['弱め','標準','強め'].map(v=>'<option '+(state.styleStrength===v?'selected':'')+'>'+v+'</option>').join('')+
+'</select></label>'+
+(sel.length?'<p class="note">選択中: '+sel.map(r=>esc(r.title)).join('、')+'</p>':'')+
+'<div class="row">'+[['insta','さたんInstagram'],['album','アルバム'],['user','自分の参考']].map(([k,l])=>
+'<button data-styletab="'+k+'" class="'+(state.styleTab===k?'on':'')+'">'+l+'</button>').join('')+'</div>'+
+(state.styleTab!=='user'?'<input id="styleQ" placeholder="タイトル検索" value="'+esc(state.styleQ)+'">':
+'<label>自分の画風参考を追加<input type="file" id="styleUpload" accept="image/*" multiple></label>')+
+'<div class="cards" style="max-height:300px">'+pool.map(r=>
+'<div class="card '+(state.styleSel.includes(r.id)?'sel':'')+'" data-stylesel="'+esc(r.id)+'">'+
+(r.dataUri?'<img src="'+r.dataUri+'">':'<img data-file="'+esc(r.file)+'" alt="">')+
+'<b>'+esc(r.title)+'</b><small>'+esc(r.date||'')+(r.past?' #過去画':'')+'</small></div>').join('')+'</div>'+
+'</details>'}
+function bindStylePicker(app){
+app.querySelectorAll('[data-stylepreset]').forEach(b=>b.onclick=()=>{
+state.styleSel=STYLE_PRESETS[b.dataset.stylepreset].slice();
+ls.set('styleSel',state.styleSel);render()});
+const clr=app.querySelector('[data-styleclear]');
+if(clr)clr.onclick=()=>{state.styleSel=[];ls.set('styleSel',[]);render()};
+const ss=$('#styleStrength');
+if(ss)ss.onchange=e=>{state.styleStrength=e.target.value;ls.set('styleStrength',state.styleStrength)};
+app.querySelectorAll('[data-styletab]').forEach(b=>b.onclick=()=>{
+state.styleTab=b.dataset.styletab;render()});
+const sq=$('#styleQ');
+if(sq)sq.oninput=e=>{state.styleQ=e.target.value;const pos=e.target.selectionStart;
+renderGen(app);lazyImgs(app);const q=$('#styleQ');q.focus();q.setSelectionRange(pos,pos)};
+app.querySelectorAll('[data-stylesel]').forEach(el=>el.onclick=()=>{
+const id=el.dataset.stylesel;
+if(state.styleSel.includes(id))state.styleSel=state.styleSel.filter(x=>x!==id);
+else if(state.styleSel.length>=STYLE_MAX){msg('画風参考は最大'+STYLE_MAX+'枚までです');return}
+else state.styleSel=[...state.styleSel,id];
+ls.set('styleSel',state.styleSel);render()});
+const up=$('#styleUpload');
+if(up)up.onchange=async e=>{for(const f of e.target.files){
+if(!f.type.startsWith('image/')||f.size>20*1024*1024){msg('画像のみ・20MBまで: '+f.name);continue}
+const id=await idbPut('refs',{slug:'__style__',label:f.name,category:'画風参考',
+dataUri:await fileDataUri(f),source:'user'});
+if(state.styleSel.length<STYLE_MAX)state.styleSel=[...state.styleSel,'user:'+id]}
+ls.set('styleSel',state.styleSel);await loadLocal();render()}}
 function renderGen(app){
 const by=charsBySlug();
 app.innerHTML='<div class="split"><section>'+
@@ -323,6 +396,7 @@ allRefs(c).map(r=>'<option '+(state.outfits[s]===r.label?'selected':'')+
 '<button id="ideasBtn">ネタ自動考案</button><div id="ideas">'+
 state.ideas.map((i,x)=>'<button class="idea" data-idea="'+x+'">'+esc(i.category)+': '+esc(i.text)+'</button>').join('')+'</div>'+
 '<label>画風<input id="style" value="'+esc(state.style)+'"></label>'+
+stylePickerHtml()+
 '<label>追加の明示指示（最優先）<input id="extra" value="'+esc(state.extra)+'"></label>'+
 '<label>追加参照画像<input type="file" id="extraImg" accept="image/*" multiple></label>'+
 (state.extraImages.length?'<p class="note">追加参照: '+state.extraImages.map(e=>esc(e.name)).join('、')+'</p>':'')+
@@ -345,6 +419,7 @@ state.ideas.map((i,x)=>'<button class="idea" data-idea="'+x+'">'+esc(i.category)
 '</section></div>';
 const bind=(id,key)=>{const el=$(id);if(el)el.oninput=e=>state[key]=e.target.value};
 bind('#place','place');bind('#sit','sit');bind('#style','style');bind('#extra','extra');
+bindStylePicker(app);
 $('#q').oninput=e=>{state.q=e.target.value;const pos=e.target.selectionStart;renderGen(app);lazyImgs(app);
 const q=$('#q');q.focus();q.setSelectionRange(pos,pos)};
 app.querySelectorAll('[data-sel]').forEach(el=>el.onclick=()=>{
