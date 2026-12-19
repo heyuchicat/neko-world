@@ -336,7 +336,7 @@ return '<details '+(sel.length?'open':'')+'><summary>画風参考（'+sel.length
 '<p class="note">さたんInstagram・アルバムの絵を画風の見本として添付します。合わせるのは画風・頭身・塗り・色味だけで、構図・人物・服装は真似しません。2〜4枚がおすすめです。</p>'+
 '<div class="row">'+Object.keys(STYLE_PRESETS).map(n=>
 '<button data-stylepreset="'+esc(n)+'">'+esc(n)+'</button>').join('')+
-'<button data-styleclear="1">なしにする</button></div>'+
+'<button data-styleclear="1" '+(sel.length?'':'disabled')+'>画風参考を一斉解除</button></div>'+
 '<label>画風の効き具合<select id="styleStrength">'+
 ['弱め','標準','強め'].map(v=>'<option '+(state.styleStrength===v?'selected':'')+'>'+v+'</option>').join('')+
 '</select></label>'+
@@ -380,6 +380,7 @@ function renderGen(app){
 const by=charsBySlug();
 app.innerHTML='<div class="split"><section>'+
 '<input id="q" placeholder="キャラクター検索" value="'+esc(state.q)+'">'+
+'<div class="row"><span>登場キャラクター '+state.sel.length+'人選択中</span><button id="clearSel" '+(state.sel.length?'':'disabled')+'>画像選択を一斉解除</button></div>'+
 '<div class="cards">'+chars.filter(c=>c.title.includes(state.q)).map(c=>{
 const r=allRefs(c)[0];
 return '<div class="card '+(state.sel.includes(c.slug)?'sel':'')+'" data-sel="'+esc(c.slug)+'">'+
@@ -399,7 +400,7 @@ state.ideas.map((i,x)=>'<button class="idea" data-idea="'+x+'">'+esc(i.category)
 stylePickerHtml()+
 '<label>追加の明示指示（最優先）<input id="extra" value="'+esc(state.extra)+'"></label>'+
 '<label>追加参照画像<input type="file" id="extraImg" accept="image/*" multiple></label>'+
-(state.extraImages.length?'<p class="note">追加参照: '+state.extraImages.map(e=>esc(e.name)).join('、')+'</p>':'')+
+(state.extraImages.length?'<p class="note">追加参照: '+state.extraImages.map(e=>esc(e.name)).join('、')+'</p><button id="clearExtra">追加参照画像を一斉解除</button>':'')+
 '<div class="row"><select id="aspect">'+['1:1','4:3','3:4','16:9','9:16','3:2','2:3']
 .map(a=>'<option '+(state.aspect===a?'selected':'')+'>'+a+'</option>').join('')+'</select>'+
 '<select id="res">'+['1K','2K','4K'].map(a=>'<option '+(state.res===a?'selected':'')+'>'+a+'</option>').join('')+'</select>'+
@@ -422,6 +423,7 @@ bind('#place','place');bind('#sit','sit');bind('#style','style');bind('#extra','
 bindStylePicker(app);
 $('#q').oninput=e=>{state.q=e.target.value;const pos=e.target.selectionStart;renderGen(app);lazyImgs(app);
 const q=$('#q');q.focus();q.setSelectionRange(pos,pos)};
+const cs=$('#clearSel');if(cs)cs.onclick=()=>{state.sel=[];state.outfits={};state.expr={};render()};
 app.querySelectorAll('[data-sel]').forEach(el=>el.onclick=()=>{
 const s=el.dataset.sel;
 state.sel=state.sel.includes(s)?state.sel.filter(x=>x!==s):[...state.sel,s];render()});
@@ -430,6 +432,7 @@ app.querySelectorAll('[data-expr]').forEach(el=>el.oninput=()=>state.expr[el.dat
 $('#aspect').onchange=e=>state.aspect=e.target.value;
 $('#res').onchange=e=>state.res=e.target.value;
 $('#model').onchange=e=>state.model=e.target.value;
+const ce=$('#clearExtra');if(ce)ce.onclick=()=>{state.extraImages=[];render()};
 $('#extraImg').onchange=async e=>{for(const f of e.target.files){
 if(!f.type.startsWith('image/')||f.size>20*1024*1024){msg('画像のみ・20MBまで: '+f.name);continue}
 state.extraImages.push({name:f.name,dataUri:await fileDataUri(f)})}render()};
