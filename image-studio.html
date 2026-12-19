@@ -8,7 +8,7 @@ header{background:var(--paper);border-bottom:1px solid var(--line);padding:10px 
 h1{font-size:19px;margin:0}nav{display:flex;gap:6px;flex-wrap:wrap}
 button{border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:7px 13px;cursor:pointer;font-size:14px}
 button.on{background:var(--ink);color:#fff}button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
-button:disabled{opacity:.5}main{max-width:1180px;margin:0 auto;padding:16px}
+button:disabled{opacity:.5}html,body{overflow-x:hidden}input,select,textarea{min-width:0}.row>*{min-width:0}pre{overflow:auto}main{max-width:1180px;margin:0 auto;padding:16px}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:820px){.split{grid-template-columns:1fr}}
 section,.panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px}
 input,select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:14px;margin:4px 0 10px;background:#fff;color:var(--ink)}
@@ -170,7 +170,26 @@ let gens=[],userRefs=[];
 const refCache=new Map();
 function msg(t){$('#msg').innerHTML=t?'<div class="msg">'+esc(t)+'</div>':''}
 function wikiBase(){return settings.wiki_url.replace(/[^/]*$/,'')}
-function apiKey(){return (localStorage.getItem('nis_api_key')||'').trim().replace(/^["']|["']$/g,'')}
+function cleanKey(raw){const k=String(raw||'');
+const m=k.match(/(?:AQ\.[A-Za-z0-9._-]{10,}|AIza[A-Za-z0-9._-]{10,})/);
+if(m)return m[0];
+return k.replace(/[\s\u200B-\u200D\uFEFF"'`]/g,'')}
+function apiKey(){return cleanKey(localStorage.getItem('nis_api_key')||'')}
+function keyProblem(key){if(!key)return 'APIキー未設定です。設定タブで入力して保存してください';
+if(key.length<20)return 'APIキーが短すぎます。省略表示ではなく全部コピーして、設定を保存してください';
+if(!/^[A-Za-z0-9._-]+$/.test(key))return 'APIキーに使えない文字が混ざっています。AI Studioでコピーし直して、設定を保存してください';
+return ''}
+function errText(e){const name=e&&e.name?e.name:'';const m=e&&e.message?e.message:String(e);
+if(name==='TypeError'||/type error|load failed|failed to fetch|networkerror/i.test(m))
+return '通信に失敗しました（'+(name||'TypeError')+': '+m+'）。キーをコピーし直して保存し、もう一度試してください。直らない場合は回線やコンテンツブロッカーを確認してください';
+return m}
+async function geminiFetch(url,key,opts){opts=opts||{};
+try{return await fetch(url,Object.assign({},opts,
+{headers:Object.assign({},opts.headers||{},{'x-goog-api-key':key})}))}
+catch(e){if(!(e instanceof TypeError))throw e;
+/* カスタムヘッダーが原因で送れなかった場合の保険: クエリ認証で1回だけ再試行 */
+const sep=url.includes('?')?'&':'?';
+return await fetch(url+sep+'key='+encodeURIComponent(key),opts)}}
 /* IndexedDB（生成画像・採用/追加参照） */
 function idb(){return new Promise((res,rej)=>{
 const r=indexedDB.open('neko-image-studio',1);
@@ -192,7 +211,7 @@ try{const r=await fetch(settings.wiki_url,{cache:'no-cache'});
 if(!r.ok)throw new Error('HTTP '+r.status);
 data=parseWiki(await r.text())}
 catch(e){data=ls.get('wikiCache',null);source='cache';
-if(!data){msg('Wiki取得失敗: '+e.message);return}}
+if(!data){msg('Wiki取得失敗: '+errText(e));return}}
 const prev=ls.get('wikiCache',null);
 let nw=0,changed=0,deleted=[];
 if(prev){const pm=new Map(prev.articles.map(a=>[a.slug,JSON.stringify(a)]));
@@ -255,8 +274,8 @@ if(settings.daily_limit&&n>=settings.daily_limit)throw new Error('1日の生成�
 if(settings.monthly_budget_usd&&cost>=settings.monthly_budget_usd)
 throw new Error('月予算上限（$'+settings.monthly_budget_usd+'）')}
 async function gemini(model,promptText,images,aspect,resolution,imageOut){
-const key=apiKey();
-if(!key)throw new Error('Gemini APIキーが未設定です。設定タブで入力してください（このブラウザだけに保存されます）');
+const key=apiKey();const kp=keyProblem(key);
+if(kp)throw new Error(kp+'（キーはこのブラウザだけに保存されます）');
 const parts=[{text:promptText}];
 for(const im of images){parts.push({text:im.caption||('参照画像: '+im.slug+' / '+im.label)});
 parts.push({inline_data:{mime_type:im.mime,data:im.b64}})}
@@ -267,13 +286,13 @@ let lastErr=null;
 for(let attempt=0;attempt<2;attempt++){
 try{
 const ctrl=new AbortController();const to=setTimeout(()=>ctrl.abort(),180000);
-const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+
-encodeURIComponent(model)+':generateContent',
-{method:'POST',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},
+const r=await geminiFetch('https://generativelanguage.googleapis.com/v1beta/models/'+
+encodeURIComponent(model)+':generateContent',key,
+{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify(body),signal:ctrl.signal});
 clearTimeout(to);
 if(r.status===429)throw new Error('API利用制限（429）。少し待ってから再試行してください');
-if(!r.ok)throw new Error('Geminiエラー '+r.status+': '+(await r.text()).slice(0,400));
+if(!r.ok)throw new Error('Geminiエラー '+r.status+': '+(await r.text()).split(key).join('[key]').slice(0,400));
 const j=await r.json();let text='',img=null;
 for(const cand of j.candidates||[])for(const p of cand.content?.parts||[]){
 if(p.text)text+=p.text;
@@ -281,7 +300,7 @@ const inline=p.inlineData||p.inline_data;
 if(inline&&inline.data)img='data:'+(inline.mimeType||inline.mime_type||'image/png')+';base64,'+inline.data}
 if(imageOut&&!img)throw new Error('画像が返りませんでした'+(text?'（'+text.slice(0,200)+'）':''));
 return{img,text,usage:j.usageMetadata||{}}}
-catch(e){lastErr=e;if(/429|Geminiエラー 4/.test(e.message))throw e;
+catch(e){lastErr=e;if(/429|Geminiエラー 4/.test(e.message)||e instanceof TypeError)throw e;
 if(attempt===0)await new Promise(s=>setTimeout(s,2000))}}
 throw lastErr||new Error('生成失敗')}
 function splitDataUri(u){const m=u.match(/^data:([^;]+);base64,(.*)$/s);
@@ -313,7 +332,7 @@ const r=await gemini(state.model,promptText,allImgs,state.aspect,state.res,true)
 state.result=await saveGen(r.img,{prompt:promptText,kind:'generate',
 styleRefs:state.styleSel.slice(),styleStrength:state.styleStrength});
 msg('生成完了（画風参考'+styleImgs.length+'枚＋参照画像'+(allImgs.length-styleImgs.length)+'枚）')}
-catch(e){msg(e.message)}render()}
+catch(e){msg(errText(e))}render()}
 /* 描画 */
 function render(){
 $('#nav').innerHTML=[['gen','画像生成'],['chars','キャラクター'],['gallery','ギャラリー'],['settings','設定']]
@@ -455,7 +474,7 @@ const r=await gemini(state.model,
 [Object.assign({slug:'source',label:'元画像'},src)],state.aspect,state.res,true);
 state.result=await saveGen(r.img,{prompt:state.edit,situation:state.edit,
 parentId:state.result.id,kind:'edit'});msg('修正完了（前版はギャラリーに残っています）')}
-catch(e){msg(e.message)}render()};
+catch(e){msg(errText(e))}render()};
 $('#verifyBtn').onclick=async()=>{msg('検証中…（追加課金あり）');
 try{const src=splitDataUri(state.result.dataUri);
 const r=await gemini(settings.verify_model,
@@ -463,7 +482,7 @@ const r=await gemini(settings.verify_model,
 state.result.situation+' 登場:'+(state.result.characters||[]).join(','),
 [Object.assign({slug:'source',label:'生成画像'},src)],state.aspect,state.res,false);
 state.verify=r.text;msg('検証完了')}
-catch(e){msg(e.message)}render()}}}
+catch(e){msg(errText(e))}render()}}}
 function fileDataUri(f){return new Promise((res,rej)=>{
 const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);
 r.readAsDataURL(f)})}
@@ -529,14 +548,14 @@ const cost=usage.filter(u=>u.created.startsWith(month)).reduce((s,u)=>s+(u.est_c
 app.innerHTML='<section class="form">'+
 '<p>APIキー: '+(apiKey()?'設定済み（このブラウザのみ）':'未設定')+'</p>'+
 '<label>Gemini APIキー（このブラウザのlocalStorageだけに保存。GitHub・ページには置かれません）'+
-'<input type="password" id="apiKey" placeholder="AQ. または AIza… 全部コピー" autocomplete="off"></label>'+
+'<input type="password" id="apiKey" placeholder="AQ. または AIza… 全部コピー" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>'+
 '<label>Wiki URL<input id="wikiUrl" value="'+esc(settings.wiki_url)+'"></label>'+
-'<label>デフォルトモデル<input id="defModel" value="'+esc(settings.default_model)+'"></label>'+
-'<label>検証モデル<input id="verifyModel" value="'+esc(settings.verify_model)+'"></label>'+
+'<label>デフォルトモデル<input id="defModel" autocapitalize="off" autocorrect="off" spellcheck="false" value="'+esc(settings.default_model)+'"></label>'+
+'<label>検証モデル<input id="verifyModel" autocapitalize="off" autocorrect="off" spellcheck="false" value="'+esc(settings.verify_model)+'"></label>'+
 '<label>1日生成上限（0=無制限）<input type="number" id="dailyLimit" value="'+settings.daily_limit+'"></label>'+
 '<label>月予算上限USD（0=無制限）<input type="number" step="0.1" id="budget" value="'+settings.monthly_budget_usd+'"></label>'+
 '<div class="row"><button class="primary" id="saveSettings">設定を保存</button>'+
-'<button id="testBtn">接続テスト・モデル取得</button>'+
+'<button id="testBtn">接続テスト・モデル取得</button>'+'<span class="note">入力中のキーも保存してテストします</span>'+
 '<button id="delKey">キーを削除</button></div>'+
 '<p class="note">今月の推定料金: $'+cost.toFixed(3)+'（推定値）／生成履歴 '+usage.length+'件'+
 (syncInfo?'<br>最終Wiki同期: '+esc(syncInfo.at)+'（'+esc(syncInfo.source)+'）記事'+syncInfo.articles+'件':'')+'</p>'+
@@ -546,8 +565,8 @@ app.innerHTML='<section class="form">'+
 u.created.slice(0,16).replace('T',' ')+' '+u.kind+' '+u.model+' $'+(u.est_cost||0)).join('\n'))+'</pre>'+
 '</section>';
 $('#saveSettings').onclick=()=>{
-const k=$('#apiKey').value.trim().replace(/^["']|["']$/g,'');
-if(k){if(k.length<20){msg('キーが短すぎます。省略表示ではなく全部コピーしてください');return}
+const k=cleanKey($('#apiKey').value);
+if(k){const kp=keyProblem(k);if(kp){msg(kp);return}
 localStorage.setItem('nis_api_key',k)}
 settings={wiki_url:$('#wikiUrl').value.trim()||DEFAULT_WIKI,
 default_model:$('#defModel').value.trim(),verify_model:$('#verifyModel').value.trim(),
@@ -556,16 +575,25 @@ ls.set('settings',settings);state.model=settings.default_model;
 msg('設定を保存しました');render()};
 $('#delKey').onclick=()=>{localStorage.removeItem('nis_api_key');msg('キーを削除しました');render()};
 $('#testBtn').onclick=async()=>{
-const key=apiKey();if(!key){msg('APIキー未設定');return}
+const typed=cleanKey($('#apiKey').value);
+if(typed){const tp=keyProblem(typed);if(tp){msg(tp);return}
+localStorage.setItem('nis_api_key',typed)}
+const key=apiKey();const kp=keyProblem(key);if(kp){msg(kp);return}
 msg('接続テスト中…');
-try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models',
-{headers:{'x-goog-api-key':key}});
-if(!r.ok)throw new Error('接続失敗 '+r.status+'（キーは表示しません）');
+try{const names=[];let pageToken='';
+for(let page=0;page<4;page++){
+const url='https://generativelanguage.googleapis.com/v1beta/models?pageSize=100'+
+(pageToken?'&pageToken='+encodeURIComponent(pageToken):'');
+const r=await geminiFetch(url,key,{});
+if(!r.ok){let detail='';try{const j=await r.json();
+detail=j.error?((j.error.status||'')+' '+(j.error.message||'')).trim():''}catch(_){}
+throw new Error('接続失敗 '+r.status+(detail?' '+detail.split(key).join('[key]'):'')+'（キーは表示しません）')}
 const j=await r.json();
-const names=(j.models||[]).map(m=>(m.name||'').replace('models/',''))
-.filter(n=>n.includes('image')||n.includes('banana'));
-msg('接続OK。画像モデル: '+names.join(', '))}
-catch(e){msg(e.message)}};
+for(const m of j.models||[]){const n=(m.name||'').replace('models/','');
+if(n.includes('image')||n.includes('banana'))names.push(n)}
+pageToken=j.nextPageToken||'';if(!pageToken)break}
+msg('接続OK。画像モデル: '+(names.join(', ')||'（一覧に画像モデルなし）'))}
+catch(e){msg(errText(e))}};
 $('#backupBtn').onclick=()=>{
 const data={settings,supplements,usage,gens,userRefs}; /* APIキーは含めない */
 const a=document.createElement('a');
