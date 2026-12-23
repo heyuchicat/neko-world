@@ -106,7 +106,7 @@
   }
   .reward-hint{ font-size:12.5px; color:rgba(244,251,250,0.65); margin-bottom:10px; }
   .reward-save{
-    display:inline-block; font-size:13px; font-weight:600; color:var(--abyss);
+    display:inline-block; border:none; cursor:pointer; font-family:inherit; font-size:13px; font-weight:600; color:var(--abyss);
     background:var(--sand); border-radius:999px; padding:8px 18px;
     text-decoration:none; margin-bottom:4px;
   }
@@ -225,8 +225,8 @@
     <div id="reward-block" class="hidden">
       <div class="reward-title">🎉 ボーナス！スマホ壁紙プレゼント</div>
       <img id="reward-img" src="" alt="ボーナス壁紙" />
-      <div class="reward-hint">画像を長押しで保存できます</div>
-      <a id="reward-download" class="reward-save" download="okkina-neko-wallpaper.jpg">壁紙をダウンロード</a>
+      <div class="reward-hint">ボタンで保存できない時は、画像を長押し→「写真に追加」／「画像を保存」</div>
+      <button type="button" id="reward-download" class="reward-save">壁紙を保存する</button>
     </div>
     <div id="teaser" class="teaser hidden">50匹つかまえると壁紙がもらえるよ</div>
 
@@ -901,6 +901,44 @@ const finalScoreEl = document.getElementById('final-score');
 const rewardBlock = document.getElementById('reward-block');
 const rewardImg = document.getElementById('reward-img');
 const rewardDownload = document.getElementById('reward-download');
+let currentWallpaper = null;
+function dataUrlToBlob(dataUrl){
+  const [head, b64] = dataUrl.split(',');
+  const mime = (head.match(/data:([^;]+)/)||[])[1] || 'image/jpeg';
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  return new Blob([bytes], {type:mime});
+}
+rewardDownload.addEventListener('click', async () => {
+  if(!currentWallpaper) return;
+  const name = 'okkina-neko-wallpaper.jpg';
+  try{
+    const blob = dataUrlToBlob(currentWallpaper);
+    const file = new File([blob], name, {type: blob.type});
+    // iOS Safari / in-app: download属性やdata URL保存が効かない機種があるため共有シート優先
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:'おっきなねこ壁紙'});
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 10000);
+  }catch(e){
+    if(e && e.name === 'AbortError') return; // ユーザーが共有をキャンセル
+    // 最終手段: 画像だけを別タブで開く（長押し保存用）
+    try{
+      const url = URL.createObjectURL(dataUrlToBlob(currentWallpaper));
+      const w = window.open(url, '_blank');
+      if(!w) alert('保存できませんでした。壁紙画像を長押しして保存してください。');
+    }catch(_){
+      alert('保存できませんでした。壁紙画像を長押しして保存してください。');
+    }
+  }
+});
+
 const teaserEl = document.getElementById('teaser');
 
 function fmtTime(t){
@@ -1190,7 +1228,7 @@ function animate(){
         if(score >= WALLPAPER_SCORE_THRESHOLD){
           const pick = WALLPAPER_IMAGES[Math.floor(Math.random()*WALLPAPER_IMAGES.length)];
           rewardImg.src = pick;
-          rewardDownload.href = pick;
+          currentWallpaper = pick;
           rewardBlock.classList.remove('hidden');
           teaserEl.classList.add('hidden');
           playEndSound();
