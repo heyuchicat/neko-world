@@ -28,6 +28,20 @@
         background: var(--bg, #faf1e0);
         padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
       }
+
+      /* 公開版修正: 場面は元版どおり16:9。背景の上にキャラを重ねる */
+      div.relative.w-full.shrink-0.snap-center {
+        aspect-ratio: 16 / 9 !important;
+        align-self: flex-start !important;
+        overflow: hidden;
+      }
+      div.relative.w-full.shrink-0.snap-center > img.aspect-video {
+        position: absolute !important;
+        inset: 0;
+        width: 100% !important;
+        height: 100% !important;
+        object-fit: cover;
+      }
       .public-guide {
         max-width: 48rem;
         margin: 0 auto;
