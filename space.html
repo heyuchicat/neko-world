@@ -29,10 +29,24 @@
         padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
       }
 
-      /* 公開版修正: 場面は元版どおり16:9。背景の上にキャラを重ねる */
-      div.relative.w-full.shrink-0.snap-center {
+      /* 公開版修正: 場面カルーセル自体を元版どおり16:9に固定。
+         スライドだけにaspect-ratioを付けても、flexコンテナが
+         縦に伸びてキャラ（下端基準）が背景の下に出てしまうため、
+         コンテナ・スライド・背景の3点セットで固定する */
+      div.no-scrollbar.pixel-shadow.flex.border-4,
+      div.pixel-shadow.border-4:has(> div.relative.w-full.shrink-0.snap-center) {
         aspect-ratio: 16 / 9 !important;
+        height: auto !important;
+        max-height: none !important;
+        flex: none !important;
         align-self: flex-start !important;
+        align-items: stretch !important;
+      }
+      div.relative.w-full.shrink-0.snap-center {
+        width: 100% !important;
+        height: 100% !important;
+        flex: 0 0 100% !important;
+        align-self: stretch !important;
         overflow: hidden;
       }
       div.relative.w-full.shrink-0.snap-center > img.aspect-video {
