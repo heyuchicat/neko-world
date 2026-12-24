@@ -1,0 +1,5 @@
+Cat hiss: Cat hissing - Zabuhailo.wav
+Author: Zabuhailo
+Source: https://commons.wikimedia.org/wiki/File:Cat_hissing_-_Zabuhailo.wav
+License: CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
+Changes: trimmed to 1.33–2.05 seconds of source to remove the initial impact; short fades, normalized level, converted to MP3.

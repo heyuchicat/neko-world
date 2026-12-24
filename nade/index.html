@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f9f5"><meta name="description" content="背中も、ヘソ天も。うちの猫をゆっくりなでる、小さな休憩時間。">
+  <title>うちの子を撫でる</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='50' font-size='48'%3E🐾%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="icon-defs" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="paw" viewBox="0 0 24 24"><path d="M8 14c-5 6 0 8 4 6 4 2 9 0 4-6-2-3-6-3-8 0Z"/><ellipse cx="5" cy="9" rx="2.4" ry="3"/><ellipse cx="10" cy="5" rx="2.3" ry="3"/><ellipse cx="16" cy="5.5" rx="2.3" ry="3"/><ellipse cx="20" cy="10" rx="2.2" ry="3"/></symbol>
+<symbol id="volume" viewBox="0 0 24 24"><path d="M11 5 5 9H2v6h3l6 4zM15 8c3 2 3 6 0 8m3-11c5 4 5 10 0 14"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></symbol>
+<symbol id="sliders" viewBox="0 0 24 24"><path d="M4 6h5m4 0h7M4 12h10m4 0h2M4 18h2m4 0h10"/><circle cx="11" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></symbol>
+<symbol id="camera" viewBox="0 0 24 24"><path d="M8 5 6 8H3v12h18V8h-3l-2-3Z"/><circle cx="12" cy="13" r="4"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</defs></svg>
+<div class="app" id="app">
+  <header class="header">
+    <a class="brand" href="./" aria-label="うちの猫をなでる ホーム"><span class="brand-mark"><svg><use href="#paw"/></svg></span><span>うちの猫をなでる<small>A LITTLE PAUSE WITH YOUR CAT</small></span></a>
+    <button class="customize" id="photo-open"><svg><use href="#camera"/></svg><span>うちの子にする</span></button>
+  </header>
+  <main>
+    <div class="intro"><div><p class="eyebrow">いつもの場所で、ひとやすみ。</p><h1>なでて、のんびり。</h1></div><p class="intro-note">背中も、おなかも。<br>すきなところを、ゆっくりと。</p></div>
+    <div class="cat-picker" role="group" aria-label="猫を選ぶ">
+      <button class="cat-choice active" data-character="real" aria-pressed="true"><img data-asset="assets/real-photo-back.webp" alt=""><span>シトリン<small>うちの猫</small></span></button>
+      <button class="cat-choice" data-character="a" aria-pressed="false"><img data-asset="assets/a-back-thumb.webp" alt=""><span>ねこA<small>いつもの真顔</small></span></button>
+      <button class="cat-choice" data-character="b" aria-pressed="false"><img data-asset="assets/b-back-thumb.webp" alt=""><span>ねこB<small>ごきげん</small></span></button>
+      <button class="cat-choice" data-character="dog" aria-pressed="false"><img data-asset="assets/samoyed.webp" alt=""><span>サモエド<small>ふさふさの毛</small></span></button>
+    </div>
+    <div class="touch-options"><span>撫で方</span><div class="touch-tabs" role="group" aria-label="撫で方を選ぶ"><button data-touch-mode="direct" aria-pressed="true">直接なでる</button><button data-touch-mode="offset" aria-pressed="false">少し下から</button></div><span class="touch-explanation" id="touch-explanation">触ったところを、そのままなでる</span></div>
+    <section class="playground" aria-label="猫をなでるシミュレーター">
+      <div class="stage" id="stage" data-background="tatami">
+        <div class="window-light" aria-hidden="true"></div><div class="rug" aria-hidden="true"></div>
+        <img class="scene-background" id="scene-background" data-asset="assets/backgrounds/tatami.webp" alt="" aria-hidden="true" draggable="false" fetchpriority="high">
+        <div class="stage-top"><span class="cat-label"><span id="cat-name">シトリン</span><span class="sample-badge" id="sample-badge" hidden></span></span><span class="mood"><span class="mood-dot"></span><span id="mood">のんびりしています</span></span></div>
+        <canvas id="cat" tabindex="0" role="img" aria-label="背中をなでる猫。指でなぞるか、スペースキーでなでる。Tキーでしっぽ。"></canvas>
+        <img id="hand" data-asset="assets/hand.webp" alt="" draggable="false" aria-hidden="true">
+        <img id="grip-hand" data-asset="assets/hand-grip.webp" alt="" draggable="false" aria-hidden="true">
+        <div id="touch-target" aria-hidden="true"><span class="target-ring"></span><span class="target-line"></span><span class="finger-ring"></span></div>
+        <div class="particles" id="particles" aria-hidden="true"></div><div id="reaction-bubble" class="reaction-bubble" role="status" aria-live="polite" hidden></div>
+        <div class="touch-hint" id="touch-hint"><svg><use href="#paw"/></svg><span>背中をなでる · 頭は包んで、わしゃわしゃ</span></div>
+        <div class="stage-bottom"><span id="pose-label">おせなか</span><span class="live-message" id="live-message" role="status" aria-live="polite"></span><button class="icon-button fullscreen" id="fullscreen" aria-label="全画面にする" title="全画面"><svg><use href="#expand"/></svg></button></div>
+      </div>
+      <div class="toolbar">
+        <div class="pose-tabs" role="group" aria-label="猫の姿勢"><button class="pose active" data-pose="back" aria-pressed="true"><span class="pose-icon">⌒</span>おせなか</button><button class="pose" data-pose="belly" aria-pressed="false"><svg><use href="#paw"/></svg>ヘソ天</button></div>
+        <div class="tools"><button class="tool" id="sound" aria-pressed="false" aria-label="音をオンにする"><svg><use href="#volume"/></svg><span>音 OFF</span><i class="muted-slash"></i></button><button class="tool" id="night" aria-pressed="false" aria-label="夜モード"><svg><use href="#moon"/></svg><span>夜</span></button><button class="tool" id="settings-toggle" aria-expanded="false" aria-controls="settings"><svg><use href="#sliders"/></svg><span>調整</span></button></div>
+      </div>
+      <div class="background-row">
+        <span class="background-title" id="background-title">背景</span>
+        <div class="background-choices" role="group" aria-labelledby="background-title">
+          <button class="background-choice" data-background-choice="tatami" aria-pressed="true"><img data-asset="assets/backgrounds/tatami-thumb.webp" alt=""><span>畳</span></button>
+          <button class="background-choice" data-background-choice="old-tatami" aria-pressed="false"><img data-asset="assets/backgrounds/old-tatami-thumb.webp" alt=""><span>年季の入った畳</span></button>
+          <button class="background-choice" data-background-choice="pink" aria-pressed="false"><img data-asset="assets/backgrounds/pink-thumb.webp" alt=""><span>ピンクの絨毯</span></button>
+          <button class="background-choice" data-background-choice="wood" aria-pressed="false"><img data-asset="assets/backgrounds/wood-thumb.webp" alt=""><span>フローリング</span></button>
+          <button class="background-choice" data-background-choice="blanket" aria-pressed="false"><img data-asset="assets/backgrounds/blanket-thumb.webp" alt=""><span>ブランケット</span></button>
+          <button class="background-choice" data-background-choice="zabuton" aria-pressed="false"><img data-asset="assets/backgrounds/zabuton-thumb.webp" alt=""><span>抹茶色の座布団</span></button>
+        </div>
+        <span class="sr-only" id="background-status" role="status" aria-live="polite"></span>
+      </div>
+      <div class="settings" id="settings" hidden><label>猫の大きさ<input id="size" type="range" min="65" max="120" value="96"><output id="size-out">96%</output></label><label>胴のふっくら感<input id="width" type="range" min="80" max="125" value="100"><output id="width-out">100%</output></label><button class="text-button" id="reset-settings">もとに戻す</button></div>
+    </section>
+    <footer><p><span class="footer-dot"></span>頭を押さえたまま、小さく動かしてみて。</p><span>スペースでなでる · Hで頭 · Tでしっぽ</span></footer>
+  </main>
+</div>
+<dialog id="photo-dialog"><form method="dialog" class="dialog-header"><div><p class="eyebrow">MY LITTLE CAT</p><h2>うちの子にする</h2></div><button class="icon-button" aria-label="閉じる"><svg><use href="#close"/></svg></button></form><p class="dialog-copy">背中とヘソ天、それぞれの写真を登録できます。<br>頭を左、しっぽを右にすると、なでる位置が合います。</p>
+  <label class="name-field">猫のお名前<input id="name-input" placeholder="うちのねこ" maxlength="20" autocomplete="off"></label>
+  <div class="photo-cards"><label class="photo-card"><span class="photo-preview" id="back-preview"></span><strong>おせなか</strong><span>写真を選ぶ</span><input type="file" accept="image/*" data-upload="back"></label><label class="photo-card"><span class="photo-preview" id="belly-preview"></span><strong>ヘソ天</strong><span>写真を選ぶ</span><input type="file" accept="image/*" data-upload="belly"></label></div>
+  <p class="privacy-note">画像は猫ごとに、このブラウザ内に保存されます。背景も一緒に表示されます。</p><p id="upload-status" role="status"></p><div class="dialog-actions"><button class="text-button" id="reset-photos">元の画像に戻す</button><button class="primary" id="photo-done">できあがり</button></div>
+</dialog>
+<script src="assets-data-0.js"></script><script src="assets-data-1.js"></script><script src="assets-data-2.js"></script><script src="assets-data-3.js"></script><script>window.__asset=function(p){return (window.__NADE_ASSETS__||{})[p]||p};window.__assetBytes=function(p){var d=window.__asset(p),b=atob(d.split(',')[1]),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return Promise.resolve(u.buffer)};document.querySelectorAll('img[data-asset]').forEach(function(im){im.src=window.__asset(im.dataset.asset)});</script><script type="module" src="app.js"></script>
+</body></html>
