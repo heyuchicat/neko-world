@@ -202,13 +202,18 @@ var $=function(id){return document.getElementById(id)};
 var answers=[], cur=0, lastResult=null, myIdx=-1, curFilter="すべて";
 
 /* ===== ブラウザ保存（途中経過・前回結果・集めたタイプ） =====
-   このブラウザの localStorage にだけ記録する。閉じても続きから遊べる。 */
+   保存方式：今やってるところまで保存する。
+   答えた内容と今の質問番号をこのブラウザの localStorage に記録し、
+   閉じても続きから遊べる。結果まで行ったら途中経過は消して結果を残す。 */
 var SAVE_KEY="neko-shindan-save-v1";
 var saveOK=true, delArm=false;
 function blankSave(){return {v:1,progress:null,last:null,history:{},plays:0};}
 /* 回数の二重記録防止はこの画面を開いている間だけ。
    同じ回答でも、最初からやり直して完了すれば新しい1回として数える。 */
 var sessionCountedKey=null, replayingLast=false;
+/* 前回結果を見返している間は true。その間の表示・移動で、
+   別に進めている途中経過を上書き・消去しない。答えを変えたら通常の診断に戻る。 */
+var viewingLast=false;
 function validAnswers(a){
   if(!Array.isArray(a)||a.length>QUESTIONS.length)return null;
   var out=[];
@@ -258,6 +263,7 @@ function persist(){
 }
 function collectedCount(){return Object.keys(save.history).length;}
 function saveProgress(){
+  if(viewingLast)return; /* 前回結果の見返し中は途中経過に触らない */
   if(answers.some(function(v){return v!=null})){
     save.progress={answers:answers.slice(),cur:cur};
   }else{
@@ -277,7 +283,8 @@ function recordResult(top){
   }else if(!save.last||save.last.top!==top){
     save.last={top:top,answers:answers.slice(),at:Date.now()};
   }
-  save.progress=null;
+  /* 完了したら途中経過は消す。ただし前回結果の見返しでは消さない */
+  if(!viewingLast)save.progress=null;
   persist();
   renderSaveBox();
 }
@@ -287,6 +294,7 @@ function fmtDate(at){
   return (d.getMonth()+1)+"月"+d.getDate()+"日";
 }
 function startQuiz(fresh){
+  viewingLast=false;
   if(fresh)sessionCountedKey=null;
   if(fresh||!save.progress){answers=[];cur=0;}
   else{answers=save.progress.answers.slice();cur=save.progress.cur;}
@@ -295,13 +303,14 @@ function startQuiz(fresh){
 }
 function viewLastResult(){
   if(!save.last)return;
-  replayingLast=true;
+  replayingLast=true;viewingLast=true;
+  sessionCountedKey=JSON.stringify(save.last.answers);
   answers=save.last.answers.slice();cur=QUESTIONS.length-1;
   $("start").hidden=true;$("allbox").hidden=true;
   finish();
 }
 function deleteSave(){
-  save=blankSave();delArm=false;sessionCountedKey=null;
+  save=blankSave();delArm=false;sessionCountedKey=null;viewingLast=false;
   try{window.localStorage.removeItem(SAVE_KEY);}catch(e){}
   renderSaveBox();
   var t=$("toast");t.textContent="記録を消した";t.classList.add("on");
@@ -503,7 +512,10 @@ function showQ(){
     '</div></div>';
   Array.prototype.forEach.call(document.querySelectorAll(".opt"),function(b){
     b.onclick=function(){
-      answers[cur]=parseInt(b.getAttribute("data-i"),10);
+      var v=parseInt(b.getAttribute("data-i"),10);
+      /* 前回結果の見返し中に答えを変えたら、そこからが今の途中経過になる */
+      if(answers[cur]!==v)viewingLast=false;
+      answers[cur]=v;
       if(cur<QUESTIONS.length-1){cur++;showQ();}
       else{finish();}
     };
@@ -604,7 +616,7 @@ function backToLast(){
   $("quiz").hidden=false;showQ();window.scrollTo({top:0});
 }
 function restart(){
-  answers=[];cur=0;lastResult=null;myIdx=-1;sessionCountedKey=null;
+  answers=[];cur=0;lastResult=null;myIdx=-1;sessionCountedKey=null;viewingLast=false;
   $("result").hidden=true;$("allbox").hidden=true;$("start").hidden=true;
   $("quiz").hidden=false;showQ();window.scrollTo({top:0});
 }
