@@ -137,6 +137,14 @@
     box-shadow: 0 6px 0 #2c7d1e, 0 14px 26px rgba(40,100,25,.35);
   }
   .start-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #2c7d1e; }
+  .sub-btn {
+    margin-top: 10px; width: 100%; min-height: 50px;
+    border: 3px solid rgba(138,90,46,.45); border-radius: 999px; cursor: pointer;
+    background: rgba(255,255,255,.65); color: #6b543a;
+    font: inherit; font-size: 16px; font-weight: 800;
+  }
+  .sub-btn:active { transform: translateY(2px); }
+  .card .save-info { font-size: 13px; color: #a06a3a; }
   @media (prefers-reduced-motion: reduce) {
     .banner.pop { animation-duration: .01s; }
   }
@@ -350,6 +358,7 @@ function spawn(type) {
     if (collides(cur)) { gameOver(); return; }
   }
   drawPreviews();
+  saveGame();
 }
 function nextPiece() {
   while (queue.length < 7) refillBag();
@@ -476,16 +485,20 @@ function doHold() {
   canHold = false;
   SFX.hold();
   drawPreviews(); draw();
+  saveGame();
 }
 function gameOver() {
   state = "over";
   SFX.over();
   if (score > best) best = score;
+  saveBest();
+  clearSave();
   say("おつかれさま〜！もう1回いこ〜");
   draw();
   setTimeout(function () { showOver(); }, 500);
 }
 function startGame() {
+  clearSave();
   grid = emptyGrid();
   queue = []; refillBag(); refillBag();
   holdType = -1; canHold = true;
@@ -498,6 +511,90 @@ function startGame() {
   say(pick(["ブロック積んでいこ〜！", "よ〜し、いくよ〜！", "Aちゃん、見ててね〜"]));
   drawPreviews(); draw();
 }
+
+/* ================= browser save (このブラウザに保存) ================= */
+var SAVE_KEY = "nekotetorisu-save-v1";
+var BEST_KEY = "nekotetorisu-best-v1";
+var SOUND_KEY = "nekotetorisu-sound-v1";
+function saveGame() {
+  if (state !== "playing" && state !== "paused") return;
+  if (!grid || !cur) return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      grid: grid, queue: queue, holdType: holdType, canHold: canHold,
+      score: score, lines: lines, level: level, combo: combo,
+      cur: { type: cur.type, shape: cur.shape, x: cur.x, y: cur.y },
+      savedAt: Date.now()
+    }));
+  } catch (e) { /* storage unavailable */ }
+  if (score > best) { best = score; saveBest(); }
+}
+function loadSave() {
+  try {
+    var raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    var s = JSON.parse(raw);
+    if (!s || !Array.isArray(s.grid) || s.grid.length !== ROWS + BUF) return null;
+    for (var r = 0; r < s.grid.length; r++) {
+      if (!Array.isArray(s.grid[r]) || s.grid[r].length !== COLS) return null;
+      for (var c = 0; c < COLS; c++)
+        if (!(s.grid[r][c] >= -1 && s.grid[r][c] <= 6)) return null;
+    }
+    if (!s.cur || !(s.cur.type >= 0 && s.cur.type <= 6) || !Array.isArray(s.cur.shape)) return null;
+    if (!Array.isArray(s.queue)) s.queue = [];
+    s.queue = s.queue.filter(function (t) { return t >= 0 && t <= 6; });
+    return s;
+  } catch (e) { return null; }
+}
+function clearSave() {
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
+}
+function saveBest() {
+  try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) { /* ignore */ }
+}
+function loadBest() {
+  try { return Math.max(0, parseInt(localStorage.getItem(BEST_KEY), 10) || 0); }
+  catch (e) { return 0; }
+}
+function restoreSave(s) {
+  grid = s.grid.map(function (row) { return row.slice(); });
+  queue = s.queue.slice();
+  while (queue.length < 7) refillBag();
+  holdType = (s.holdType >= 0 && s.holdType <= 6) ? s.holdType : -1;
+  canHold = s.canHold !== false;
+  score = s.score || 0; lines = s.lines || 0;
+  level = Math.max(1, s.level || 1); combo = (typeof s.combo === "number") ? s.combo : -1;
+  cur = {
+    type: s.cur.type,
+    shape: s.cur.shape.map(function (row) { return row.slice(); }),
+    x: s.cur.x, y: s.cur.y
+  };
+  dropAcc = 0; lockTimer = 0; lockResets = 0;
+  particles = []; clearRows = []; dangerWarned = false;
+  while (collides(cur) && cur.y > 0) cur.y -= 1;
+  if (collides(cur)) {
+    var shape = TYPES[cur.type].shape;
+    cur.shape = shape.map(function (row) { return row.slice(); });
+    cur.x = Math.floor((COLS - shape[0].length) / 2);
+    cur.y = BUF - 2;
+  }
+  updateStats();
+  drawPreviews(); draw();
+}
+function resumeGame() {
+  var s = loadSave();
+  if (!s) { startGame(); return; }
+  state = "playing";
+  $("overlay").hidden = true;
+  $("pauseBtn").textContent = "⏸";
+  restoreSave(s);
+  say(pick(["つづきからだよ〜！", "おかえり〜！積んでこ〜", "そのまま続けて〜！"]));
+  saveGame();
+}
+window.addEventListener("pagehide", saveGame);
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) saveGame();
+});
 
 /* ================= fx ================= */
 function spawnParticles(cells, color, per) {
@@ -564,7 +661,7 @@ function draw() {
         drawCell(bctx, gc, gr - BUF, cell, v);
       }
     }
-  if (cur && (state === "playing" || state === "paused")) {
+  if (cur && state !== "over") {
     var gy = ghostY();
     if (gy !== cur.y) {
       cellsOf({ shape: cur.shape, x: cur.x, y: gy }).forEach(function (xy) {
@@ -644,22 +741,34 @@ requestAnimationFrame(loop);
 
 /* ================= overlays ================= */
 function showStart() {
+  var s = loadSave();
+  var hasSave = !!(s && (s.score > 0 || s.lines > 0 ||
+    s.grid.some(function (row) { return row.some(function (v) { return v !== -1; }); })));
   $("overlayCard").innerHTML =
     '<div class="faces"><div class="face">' + FACE_A + '</div>' +
     '<div class="face small">' + FACE_C + '</div>' +
     '<div class="face">' + FACE_B + '</div></div>' +
     "<h1>ねこテトリス</h1>" +
     "<p>ねこA・ねこB・シトリンたち7匹を<br>積んで、段をそろえて消そう。</p>" +
+    (best > 0 ? '<p class="save-info">ベスト ' + best.toLocaleString("ja-JP") + "</p>" : "") +
     '<div class="how">' +
     "◀ ▶　うごかす（盤面をなぞってもOK）<br>" +
     "↻　まわす（盤面タップでもOK）<br>" +
     "▼　はやく落とす　⤓　一気に落とす<br>" +
     "⇄　ホールド（1回だけ取っておける）<br>" +
-    "4段いっぺんに消すと大得点！" +
+    "4段いっぺんに消すと大得点！<br>" +
+    "途中でも閉じてOK。つづきから再開できるよ" +
     "</div>" +
-    '<button class="start-btn" id="startBtn" type="button">スタート</button>';
+    (hasSave
+      ? '<p class="save-info">つづき：スコア ' + (s.score || 0).toLocaleString("ja-JP") +
+        "・" + (s.lines || 0) + "段・レベル" + Math.max(1, s.level || 1) + "</p>" +
+        '<button class="start-btn" id="resumeBtn" type="button">つづきから</button>' +
+        '<button class="sub-btn" id="startBtn" type="button">最初から</button>'
+      : '<button class="start-btn" id="startBtn" type="button">スタート</button>');
   $("overlay").hidden = false;
   $("startBtn").addEventListener("click", function () { beep(523, 0.1, "sine", 0.08); startGame(); });
+  var rb = $("resumeBtn");
+  if (rb) rb.addEventListener("click", function () { beep(523, 0.1, "sine", 0.08); resumeGame(); });
 }
 function showOver() {
   $("overlayCard").innerHTML =
@@ -678,6 +787,7 @@ function showOver() {
 function togglePause() {
   if (state === "playing") {
     state = "paused";
+    saveGame();
     $("pauseBtn").textContent = "▶";
     $("overlayCard").innerHTML =
       '<div class="faces"><div class="face">' + FACE_A + '</div></div>' +
@@ -698,6 +808,7 @@ function togglePause() {
 $("pauseBtn").addEventListener("click", togglePause);
 $("soundBtn").addEventListener("click", function () {
   soundOn = !soundOn;
+  try { localStorage.setItem(SOUND_KEY, soundOn ? "1" : "0"); } catch (e) { /* ignore */ }
   $("soundBtn").textContent = soundOn ? "🔊" : "🔇";
   if (soundOn) beep(660, 0.08, "sine", 0.07);
 });
@@ -776,7 +887,7 @@ document.addEventListener("keydown", function (e) {
   if (["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", " "].indexOf(k) !== -1) e.preventDefault();
   if (e.repeat && k !== "ArrowLeft" && k !== "ArrowRight" && k !== "ArrowDown") return;
   if (state === "ready" || state === "over") {
-    if (k === "Enter" || k === " ") { var b = $("startBtn") || $("retryBtn"); if (b) b.click(); }
+    if (k === "Enter" || k === " ") { var b = $("resumeBtn") || $("startBtn") || $("retryBtn"); if (b) b.click(); }
     return;
   }
   if (k === "p" || k === "P" || k === "Escape") { togglePause(); return; }
@@ -796,11 +907,21 @@ document.addEventListener("keyup", function (e) {
 grid = emptyGrid();
 queue = []; holdType = -1; canHold = true;
 score = 0; lines = 0; level = 1; combo = -1;
+best = loadBest();
+try {
+  if (localStorage.getItem(SOUND_KEY) === "0") {
+    soundOn = false;
+    $("soundBtn").textContent = "🔇";
+  }
+} catch (e) { /* ignore */ }
 updateStats();
 fitBoard();
 requestAnimationFrame(fitBoard);
+var savedGame = loadSave();
+if (savedGame) restoreSave(savedGame);
 showStart();
 drawPreviews();
+draw();
 </script>
 </body>
 </html>
