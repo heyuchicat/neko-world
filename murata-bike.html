@@ -134,6 +134,28 @@
   #final-score b{font-size:38px;font-weight:400;color:#d84e26;font-variant-numeric:tabular-nums}
   #best-line{margin:2px 0 0;font-size:14px;color:#8a6a4d}
   #crash-msg{margin:8px 0 0;font-size:16px;color:#5b4230;line-height:1.7}
+  .card [hidden]{display:none!important}
+  .sub-btn{
+    margin-top:10px;width:100%;cursor:pointer;font-family:inherit;
+    font-size:19px;letter-spacing:.08em;color:#33241a;
+    background:#fdf0d8;border:4px solid #33241a;border-radius:6px;
+    padding:11px 10px;box-shadow:0 5px 0 rgba(51,36,26,.95);min-height:54px;
+  }
+  .sub-btn:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(51,36,26,.95)}
+  #save-box{margin-top:12px;background:#fdf0d8;border:3px solid #ecd9b4;border-radius:4px;padding:8px 8px 6px}
+  .save-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .save-grid small{display:block;font-size:10px;color:#a05a2c;letter-spacing:.04em;white-space:nowrap}
+  .save-grid b{font-size:17px;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #save-note{margin:5px 0 0;font-size:11.5px;color:#8a6a4d}
+  #btn-reset-save{
+    margin-top:8px;background:none;border:none;cursor:pointer;font-family:inherit;
+    font-size:13px;color:#8a6a4d;text-decoration:underline;padding:6px 10px;
+  }
+  #total-line{margin:2px 0 0;font-size:13.5px;color:#8a6a4d}
+  .card.has-save img.hero{width:min(96px,34%)}
+  .card.has-save .lead{font-size:14px;line-height:1.55}
+  .card.has-save .howto{font-size:13.5px;gap:6px}
+  .card.has-save .howto div{padding:4px 10px}
   @media (max-height:820px){
     .card img.hero{width:min(118px,40%)}
     .card h1{font-size:34px}
@@ -174,7 +196,18 @@
         <div><span class="key">ライバル</span>青いチャリを跳び越して抜くとボーナス。ぶつかると減速</div>
         <div><span class="sw sw-danger"></span>赤白＝障害物<span class="sw sw-manju"></span>白いまんじゅう＝ボーナス</div>
       </div>
+      <div id="save-box" hidden>
+        <div class="save-grid">
+          <div><small>ベストきょり</small><b id="save-best-dist">0m</b></div>
+          <div><small>ベストスコア</small><b id="save-best-score">0</b></div>
+          <div><small>まんじゅう累計</small><b id="save-total-coin">0</b></div>
+          <div><small>走った回数</small><b id="save-total-runs">0回</b></div>
+        </div>
+        <p id="save-note">記録はこのブラウザに保存中</p>
+      </div>
+      <button class="big-btn" id="btn-continue" hidden>つづきから</button>
       <button class="big-btn" id="btn-start">出発する</button>
+      <button id="btn-reset-save" hidden>記録を消す</button>
     </div>
   </div>
 
@@ -191,6 +224,7 @@
       <p id="award">称号<b id="res-award">近所をひと回り</b></p>
       <p id="final-score">スコア <b id="res-score">0</b></p>
       <p id="best-line"></p>
+      <p id="total-line"></p>
       <button class="big-btn" id="btn-retry">もう一回走る</button>
     </div>
   </div>
@@ -405,6 +439,85 @@ function ensureTerrain(upto){while(genX<upto)genChunk();}
 /* ================= state ================= */
 var START_X=160,GRAV=2600;
 var mode='title',rider,camX=0,camY=0,coinCount=0,best=0;
+var passedBest=false,runCounted=true,saveTimer=0,lastIsBest=false,lastFinal=null,resetArmed=false;
+
+/* ================= ブラウザ単位の保存 =================
+   ベスト・累計・音の設定に加え、走行中の現在地も自動保存する。
+   ブラウザを閉じても「つづきから」で同じ距離・まんじゅう・
+   ボーナスのまま再開できる。保存先はこのブラウザだけ。 */
+var SAVE_KEY='bakusou-murata-save-v1';
+function saveNum(v){v=+v;return isFinite(v)&&v>0?v:0;}
+function defaultSave(){
+  return {v:1,bestScore:0,bestDist:0,bestCoins:0,bestNear:0,
+    totalRuns:0,totalDist:0,totalCoins:0,totalNear:0,
+    last:null,run:null,soundOn:true};
+}
+function loadSave(){
+  try{
+    var raw=localStorage.getItem(SAVE_KEY);
+    if(!raw)return defaultSave();
+    var s=JSON.parse(raw),d=defaultSave();
+    if(!s||typeof s!=='object')return d;
+    d.bestScore=saveNum(s.bestScore);d.bestDist=saveNum(s.bestDist);
+    d.bestCoins=Math.floor(saveNum(s.bestCoins));d.bestNear=Math.floor(saveNum(s.bestNear));
+    d.totalRuns=Math.floor(saveNum(s.totalRuns));d.totalDist=saveNum(s.totalDist);
+    d.totalCoins=Math.floor(saveNum(s.totalCoins));d.totalNear=Math.floor(saveNum(s.totalNear));
+    d.soundOn=s.soundOn!==false;
+    if(s.run&&saveNum(s.run.dist)>=15){
+      d.run={dist:saveNum(s.run.dist),coins:Math.floor(saveNum(s.run.coins)),
+        near:Math.floor(saveNum(s.run.near)),bonus:Math.floor(saveNum(s.run.bonus)),
+        nextMilestone:saveNum(s.run.nextMilestone),nextRivalAt:saveNum(s.run.nextRivalAt),
+        at:saveNum(s.run.at)};
+    }
+    if(s.last&&typeof s.last==='object'){
+      d.last={dist:saveNum(s.last.dist),coins:Math.floor(saveNum(s.last.coins)),
+        near:Math.floor(saveNum(s.last.near)),score:Math.floor(saveNum(s.last.score)),
+        at:saveNum(s.last.at)};
+    }
+    return d;
+  }catch(e){return defaultSave();}
+}
+var saveData=loadSave();
+best=saveData.bestScore;
+function persistSave(){
+  try{localStorage.setItem(SAVE_KEY,JSON.stringify(saveData));}catch(e){}
+}
+/* 終わった（または途中でやめた）走行をベスト・累計へ畳み込む */
+function foldRunIntoSave(d){
+  var isBest=d.score>saveData.bestScore;
+  saveData.bestScore=Math.max(saveData.bestScore,d.score);
+  saveData.bestDist=Math.max(saveData.bestDist,Math.floor(d.dist));
+  saveData.bestCoins=Math.max(saveData.bestCoins,d.coins);
+  saveData.bestNear=Math.max(saveData.bestNear,d.near);
+  saveData.totalRuns++;
+  saveData.totalDist+=Math.floor(d.dist);
+  saveData.totalCoins+=d.coins;
+  saveData.totalNear+=d.near;
+  saveData.last={dist:Math.floor(d.dist),coins:d.coins,near:d.near,score:d.score,at:Date.now()};
+  saveData.run=null;
+  best=saveData.bestScore;
+  persistSave();
+  return isBest;
+}
+function finalizeCurrentRun(){
+  if(runCounted)return lastIsBest;
+  runCounted=true;
+  lastFinal={dist:distM(),coins:coinCount,near:nearMiss,bonus:bonusScore,score:calcScore()};
+  if(lastFinal.dist<3&&coinCount===0){
+    saveData.run=null;persistSave();lastIsBest=false;return false;
+  }
+  lastIsBest=foldRunIntoSave(lastFinal);
+  return lastIsBest;
+}
+/* 走行中の現在地を記録する（自動保存・画面を離れる時） */
+function saveRunSnapshot(){
+  if(mode!=='play'||runCounted)return;
+  var d=distM();
+  if(d<15)return;
+  saveData.run={dist:Math.floor(d*10)/10,coins:coinCount,near:nearMiss,
+    bonus:bonusScore,nextMilestone:nextMilestone,nextRivalAt:nextRivalAt,at:Date.now()};
+  persistSave();
+}
 var particles=[],rings=[],birds=[],birdTimer=9,streaks=[],streakAcc=0;
 var coyote=0,jumpBuffer=0,airCd=0,holding=false,cutDone=false;
 var chain=0,maxChain=1,chainBonus=0,slopeMul=1,effSpeed=430;
@@ -413,7 +526,7 @@ var nextMilestone=100,hintStage=0,shake=0,talkTimer=null;
 var rival=null,nextRivalAt=170,nearMiss=0,bonusScore=0,slowT=0;
 var airFromGap=false,obsNearDone={},jisshouTimer=null,jisshouUntil=0;
 
-function reset(){
+function reset(resume){
   segs=[];coins=[];obs=[];pads=[];genX=-460;genY=0;chunkCount=0;lastType='flat';
   addSeg(1180,0);
   ensureTerrain(2800);
@@ -424,13 +537,27 @@ function reset(){
   slopeMul=1;flipT=0;squashT=0;stretchT=0;shake=0;
   nextMilestone=100;hintStage=0;
   rival=null;nextRivalAt=170;nearMiss=0;bonusScore=0;slowT=0;airFromGap=false;obsNearDone={};
+  runCounted=false;saveTimer=0;lastFinal=null;lastIsBest=false;
+  passedBest=!!(resume&&saveData.bestDist>0&&resume.dist>=saveData.bestDist);
+  if(resume){
+    /* 保存した距離から再開。着地できる平らな道を作ってから
+       速度・難易度は距離どおりに続く（genX基準のため） */
+    rider.x=START_X+resume.dist*50;
+    segs=[];coins=[];obs=[];pads=[];genX=rider.x-700;genY=0;chunkCount=100;lastType='flat';
+    addSeg(1600,0);ensureTerrain(rider.x+2800);
+    rider.y=0;rider.vy=0;rider.grounded=true;rider.ang=0;
+    camX=rider.x-viewW*curAnchor;camY=0;
+    coinCount=resume.coins;nearMiss=resume.near;bonusScore=resume.bonus;
+    nextMilestone=Math.max(resume.nextMilestone||0,Math.floor(resume.dist/100)*100+100);
+    nextRivalAt=resume.nextRivalAt>resume.dist?resume.nextRivalAt:resume.dist+140;
+  }
 }
 reset();
 function distM(){return Math.max(0,(rider.x-START_X)/50);}
 function calcScore(){return Math.floor(distM()*10)+coinCount*50+bonusScore;}
 
 /* ================= audio ================= */
-var AC=null,soundOn=true,engineOsc=null,engineGain=null;
+var AC=null,soundOn=saveData.soundOn!==false,engineOsc=null,engineGain=null;
 function ensureAudio(){
   if(AC||!soundOn)return;
   try{
@@ -640,7 +767,12 @@ function step(dt){
 
   updateRival(dt);
 
+  saveTimer+=dt;
+  if(saveTimer>=1.5){saveTimer=0;saveRunSnapshot();}
   var d=distM();
+  if(!passedBest&&saveData.bestDist>0&&d>=saveData.bestDist){
+    passedBest=true;showPopup('自己ベスト更新中！');sndMile();
+  }
   if(d>=nextMilestone){
     showPopup(nextMilestone+'m！');sndMile();
     if(nextMilestone%500===0)jisshou(nextMilestone+'m突破！まだまだ伸びる！',2000);
@@ -720,6 +852,7 @@ function land(h){
 function crash(kind){
   if(mode!=='play')return;
   mode='crash';crashKind=kind;crashTimer=0;shake=6;sndCrash();
+  finalizeCurrentRun();refreshTitleSave();
   elHint.hidden=true;
   if(engineGain)engineGain.gain.value=0;
   dust(rider.x,rider.y+16,16);
@@ -735,14 +868,17 @@ function awardFor(d,chainMax){
 }
 function showResult(){
   mode='over';overAt=performance.now();
-  var s=calcScore(),isBest=s>best;
-  if(isBest)best=s;
-  document.getElementById('res-dist').innerHTML=Math.floor(distM())+'<span> m</span>';
-  document.getElementById('res-coin').textContent=coinCount;
-  document.getElementById('res-chain').innerHTML=nearMiss+'<span> 回</span>';
-  document.getElementById('res-award').textContent=awardFor(distM(),0);
+  var fin=lastFinal||{dist:distM(),coins:coinCount,near:nearMiss,score:calcScore()};
+  var s=fin.score,isBest=lastIsBest;
+  document.getElementById('res-dist').innerHTML=Math.floor(fin.dist)+'<span> m</span>';
+  document.getElementById('res-coin').textContent=fin.coins;
+  document.getElementById('res-chain').innerHTML=fin.near+'<span> 回</span>';
+  document.getElementById('res-award').textContent=awardFor(fin.dist,0);
   document.getElementById('res-score').textContent=s.toLocaleString();
   document.getElementById('best-line').textContent=isBest?'自己ベスト更新！':'ベスト '+best.toLocaleString();
+  document.getElementById('total-line').textContent=
+    '累計 '+Math.floor(saveData.totalDist).toLocaleString()+'m ／ まんじゅう累計 '+
+    saveData.totalCoins+' ／ '+saveData.totalRuns+'回目';
   var msgs={
     hole:['浩子さん「義男さん、大丈夫？」','義男さん「穴は見えてたんだがなあ」'],
     obs:['浩子さん「まんじゅうは無事よ」','義男さん「いやー、やっちまった」'],
@@ -1366,18 +1502,79 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* ================= wiring ================= */
-function startGame(){
+function startGame(resume){
   ensureAudio();if(AC&&AC.state==='suspended')AC.resume();
-  reset();mode='play';lastHud={d:-1,c:-1,v:-1};updateHud();
+  var snap=(resume&&saveData.run)?saveData.run:null;
+  if(!snap){
+    if(mode==='play'||mode==='crash'){
+      finalizeCurrentRun();          /* 途中でやめた分も記録に残す */
+    }else if(mode==='title'&&saveData.run){
+      var old=saveData.run;          /* 前回の途中記録を捨てる前に累計へ */
+      if(old.dist>=3)foldRunIntoSave({dist:old.dist,coins:old.coins,near:old.near,
+        bonus:old.bonus,score:Math.floor(old.dist*10)+old.coins*50+old.bonus});
+      else{saveData.run=null;persistSave();}
+    }
+  }
+  reset(snap);
+  if(!snap){saveData.run=null;persistSave();}
+  mode='play';lastHud={d:-1,c:-1,v:-1};updateHud();
   document.getElementById('start-overlay').hidden=true;
   document.getElementById('over-overlay').hidden=true;
-  elHint.textContent='タップでジャンプ！長押しで大ジャンプ！';
-  elHint.hidden=false;
-  showPopup('出発！');
-  showTalk('浩子さん「いってらっしゃい、私たち」');
+  if(snap){
+    elHint.hidden=true;
+    showPopup(Math.floor(snap.dist)+'mから再開！');
+    showTalk('浩子さん「つづき、行くわよ」');
+  }else{
+    elHint.textContent='タップでジャンプ！長押しで大ジャンプ！';
+    elHint.hidden=false;
+    showPopup('出発！');
+    showTalk('浩子さん「いってらっしゃい、私たち」');
+  }
+  refreshTitleSave();
 }
-document.getElementById('btn-start').addEventListener('click',startGame);
-document.getElementById('btn-retry').addEventListener('click',startGame);
+function refreshTitleSave(){
+  var hasSave=saveData.totalRuns>0||saveData.bestScore>0||!!saveData.run;
+  document.getElementById('save-box').hidden=!hasSave;
+  document.querySelector('#start-overlay .card').classList.toggle('has-save',hasSave);
+  document.getElementById('save-best-dist').textContent=Math.floor(saveData.bestDist)+'m';
+  document.getElementById('save-best-score').textContent=saveData.bestScore.toLocaleString();
+  document.getElementById('save-total-coin').textContent=saveData.totalCoins;
+  document.getElementById('save-total-runs').textContent=saveData.totalRuns+'回';
+  var btnContinue=document.getElementById('btn-continue');
+  var btnStart=document.getElementById('btn-start');
+  btnContinue.hidden=!saveData.run;
+  if(saveData.run)
+    btnContinue.textContent='つづきから '+Math.floor(saveData.run.dist)+'m';
+  btnStart.textContent=saveData.run?'最初から出発する':'出発する';
+  btnStart.className=saveData.run?'sub-btn':'big-btn';
+  var btnReset=document.getElementById('btn-reset-save');
+  btnReset.hidden=!hasSave;
+  btnReset.textContent='記録を消す';
+  resetArmed=false;
+  document.getElementById('btn-sound').textContent=soundOn?'♪':'✕';
+}
+document.getElementById('btn-continue').addEventListener('click',function(){startGame(true);});
+document.getElementById('btn-start').addEventListener('click',function(){startGame(false);});
+document.getElementById('btn-retry').addEventListener('click',function(){startGame(false);});
+document.getElementById('btn-reset-save').addEventListener('click',function(){
+  if(!resetArmed){
+    resetArmed=true;
+    this.textContent='ほんとうに消す？もう一回タップ';
+    var btn=this;
+    setTimeout(function(){
+      if(resetArmed){resetArmed=false;btn.textContent='記録を消す';}
+    },3000);
+    return;
+  }
+  try{localStorage.removeItem(SAVE_KEY);}catch(e){}
+  saveData=defaultSave();best=0;lastIsBest=false;lastFinal=null;
+  refreshTitleSave();
+});
+window.addEventListener('pagehide',saveRunSnapshot);
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden)saveRunSnapshot();
+});
+refreshTitleSave();
 document.getElementById('over-overlay').addEventListener('pointerdown',function(e){
   if(e.target.id==='btn-retry')return;
   if(performance.now()-overAt>700)startGame();
@@ -1395,7 +1592,7 @@ window.addEventListener('keydown',function(e){
   if(e.repeat)return;
   if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'||e.code==='Enter'){
     e.preventDefault();
-    if(mode==='title')startGame();
+    if(mode==='title')startGame(!!saveData.run);
     else if(mode==='over'){if(performance.now()-overAt>350)startGame();}
     else pressJump();
   }
@@ -1408,6 +1605,7 @@ document.getElementById('btn-restart').addEventListener('click',function(){
 });
 document.getElementById('btn-sound').addEventListener('click',function(){
   soundOn=!soundOn;
+  saveData.soundOn=soundOn;persistSave();
   this.textContent=soundOn?'♪':'✕';
   if(soundOn){ensureAudio();if(AC&&AC.state==='suspended')AC.resume();}
   if(engineGain&&!soundOn)engineGain.gain.value=0;

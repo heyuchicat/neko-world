@@ -132,6 +132,26 @@
     padding:2px 14px;font-weight:900;font-size:.8rem;margin-bottom:8px}
   .charintro p{margin:0;line-height:1.8;font-weight:700}
   .rrow .rone{color:var(--sub);font-weight:700;font-size:.82rem;line-height:1.5;margin-top:2px}
+  .savebox{background:var(--chip);border:3px solid var(--line);border-radius:16px;padding:14px 16px;margin:0 0 16px;text-align:left}
+  .savebox .slabel{display:inline-block;background:var(--accent);color:var(--accent-ink);border-radius:99px;
+    padding:2px 14px;font-weight:900;font-size:.8rem;margin-bottom:8px}
+  .savebox .srow{display:flex;align-items:center;gap:12px}
+  .savebox .srow img{width:58px;height:58px;object-fit:contain;image-rendering:pixelated;
+    background:var(--card);border:2px solid var(--line);border-radius:12px;padding:3px;flex:none}
+  .savebox .smain{font-weight:900;line-height:1.55}
+  .savebox .ssub{color:var(--sub);font-weight:700;font-size:.85rem;line-height:1.6}
+  .savebox .sbtns{display:grid;gap:10px;margin-top:12px}
+  @media(min-width:560px){.savebox .sbtns.two{grid-template-columns:1fr 1fr}}
+  .savebox .sbtn{border:3px solid var(--line);border-radius:12px;cursor:pointer;font-family:inherit;
+    font-weight:900;font-size:.95rem;padding:10px 14px;background:var(--card);color:var(--ink);
+    box-shadow:3px 3px 0 rgba(38,50,56,.55);transition:transform .08s,box-shadow .08s}
+  .savebox .sbtn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 rgba(38,50,56,.55)}
+  .savebox .sdel{display:block;margin:12px auto 0;background:none;border:none;cursor:pointer;font-family:inherit;
+    color:var(--sub);font-weight:700;font-size:.82rem;text-decoration:underline;min-height:2.25rem}
+  .savebox .sdel.arm{color:var(--accent)}
+  .gcell{position:relative}
+  .gcell .badge{position:absolute;top:5px;right:5px;background:var(--accent);color:var(--accent-ink);
+    border:2px solid var(--line);border-radius:99px;font-size:.68rem;font-weight:900;padding:0 7px;line-height:1.5}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -142,10 +162,11 @@
     <p class="rlabel pix">28の質問でわかる</p>
     <h1 class="pix">ねこ診断</h1>
     <p class="lead">景色や天気、道具や物語。<br>直感で選んでいくと、<br>あなたに一番近いキャラが選ばれる。<br>ねこも人も含む全77キャラ、誰になるかな。</p>
-    <div class="cast" id="cast"></div>
+    <div class="savebox" id="savebox" hidden></div>
     <button class="btn" id="go">診断スタート</button>
     <div class="btnrow"><button class="btn sub" id="seeall">全77キャラを見る</button></div>
-    <p class="meta">所要時間 約3分 ・ 全28問</p>
+    <div class="cast" id="cast"></div>
+    <p class="meta">所要時間 約3分 ・ 全28問<br>進み具合と結果はこのブラウザに保存される</p>
   </section>
 
   <section id="quiz" class="card" hidden>
@@ -163,7 +184,7 @@
     <h2 class="pix">全77キャラ</h2>
     <div class="filters" id="filters"></div>
     <div class="grid" id="grid"></div>
-    <p class="meta">タップでキャラ紹介</p>
+    <p class="meta" id="allmeta">タップでキャラ紹介</p>
   </section>
 </main>
 
@@ -179,6 +200,177 @@ var CHARS = DATA.chars, QUESTIONS = DATA.qs;
 var SPECIAL_IDX = CHARS.map(function(c){return c.name}).indexOf("鼎");
 var $=function(id){return document.getElementById(id)};
 var answers=[], cur=0, lastResult=null, myIdx=-1, curFilter="すべて";
+
+/* ===== ブラウザ保存（途中経過・前回結果・集めたタイプ） =====
+   このブラウザの localStorage にだけ記録する。閉じても続きから遊べる。 */
+var SAVE_KEY="neko-shindan-save-v1";
+var saveOK=true, delArm=false;
+function blankSave(){return {v:1,progress:null,last:null,history:{},plays:0};}
+/* 回数の二重記録防止はこの画面を開いている間だけ。
+   同じ回答でも、最初からやり直して完了すれば新しい1回として数える。 */
+var sessionCountedKey=null, replayingLast=false;
+function validAnswers(a){
+  if(!Array.isArray(a)||a.length>QUESTIONS.length)return null;
+  var out=[];
+  for(var i=0;i<a.length;i++){
+    var v=a[i];
+    if(v==null){out.push(null);continue;}
+    if(typeof v!=="number"||v<-1||v>3||Math.floor(v)!==v)return null;
+    out.push(v);
+  }
+  return out;
+}
+function loadSave(){
+  var s=blankSave();
+  try{
+    var raw=window.localStorage.getItem(SAVE_KEY);
+    // 保存できる環境か先に確かめる（できない画面では正直に知らせる）
+    window.localStorage.setItem(SAVE_KEY+".probe","1");
+    window.localStorage.removeItem(SAVE_KEY+".probe");
+    if(!raw)return s;
+    var d=JSON.parse(raw);
+    if(d&&d.progress){
+      var pa=validAnswers(d.progress.answers);
+      if(pa&&pa.some(function(v){return v!=null})){
+        var pc=Math.max(0,Math.min(QUESTIONS.length-1,d.progress.cur|0));
+        s.progress={answers:pa,cur:pc};
+      }
+    }
+    if(d&&d.last&&typeof d.last.top==="number"&&CHARS[d.last.top]){
+      var la=validAnswers(d.last.answers);
+      if(la&&la.length===QUESTIONS.length)
+        s.last={top:d.last.top,answers:la,at:(typeof d.last.at==="number"?d.last.at:null)};
+    }
+    if(d&&d.history&&typeof d.history==="object"){
+      Object.keys(d.history).forEach(function(k){
+        var i=parseInt(k,10),n=d.history[k]|0;
+        if(CHARS[i]&&n>0)s.history[i]=n;
+      });
+    }
+    if(d&&typeof d.plays==="number"&&d.plays>0)s.plays=d.plays|0;
+  }catch(e){ saveOK=false; }
+  return s;
+}
+var save=loadSave();
+function persist(){
+  try{ window.localStorage.setItem(SAVE_KEY,JSON.stringify(save)); saveOK=true; }
+  catch(e){ saveOK=false; }
+}
+function collectedCount(){return Object.keys(save.history).length;}
+function saveProgress(){
+  if(answers.some(function(v){return v!=null})){
+    save.progress={answers:answers.slice(),cur:cur};
+  }else{
+    save.progress=null;
+  }
+  persist();
+}
+function recordResult(top){
+  var key=JSON.stringify(answers);
+  if(replayingLast){
+    replayingLast=false; /* 前回結果の再表示は新しい1回に数えない */
+  }else if(sessionCountedKey!==key){
+    sessionCountedKey=key;
+    save.plays++;
+    save.history[top]=(save.history[top]||0)+1;
+    save.last={top:top,answers:answers.slice(),at:Date.now()};
+  }else if(!save.last||save.last.top!==top){
+    save.last={top:top,answers:answers.slice(),at:Date.now()};
+  }
+  save.progress=null;
+  persist();
+  renderSaveBox();
+}
+function fmtDate(at){
+  if(!at)return "";
+  var d=new Date(at);
+  return (d.getMonth()+1)+"月"+d.getDate()+"日";
+}
+function startQuiz(fresh){
+  if(fresh)sessionCountedKey=null;
+  if(fresh||!save.progress){answers=[];cur=0;}
+  else{answers=save.progress.answers.slice();cur=save.progress.cur;}
+  $("start").hidden=true;$("allbox").hidden=true;$("result").hidden=true;
+  $("quiz").hidden=false;showQ();window.scrollTo({top:0});
+}
+function viewLastResult(){
+  if(!save.last)return;
+  replayingLast=true;
+  answers=save.last.answers.slice();cur=QUESTIONS.length-1;
+  $("start").hidden=true;$("allbox").hidden=true;
+  finish();
+}
+function deleteSave(){
+  save=blankSave();delArm=false;sessionCountedKey=null;
+  try{window.localStorage.removeItem(SAVE_KEY);}catch(e){}
+  renderSaveBox();
+  var t=$("toast");t.textContent="記録を消した";t.classList.add("on");
+  setTimeout(function(){t.classList.remove("on")},1800);
+}
+function renderSaveBox(){
+  var box=$("savebox"),go=$("go");
+  delArm=false;
+  if(!saveOK){
+    box.hidden=false;
+    box.innerHTML='<span class="slabel">保存について</span>'+
+      '<p class="smain">この画面では進み具合を保存できないみたい。</p>'+
+      '<p class="ssub">ブラウザで開くと、途中経過と結果がこのブラウザに残るよ。</p>';
+    go.textContent="診断スタート";
+    go.onclick=function(){startQuiz(true)};
+    return;
+  }
+  var hasProgress=!!save.progress, hasLast=!!save.last;
+  if(!hasProgress&&!hasLast){
+    box.hidden=true;box.innerHTML="";
+    go.textContent="診断スタート";
+    go.onclick=function(){startQuiz(true)};
+    return;
+  }
+  var html="";
+  if(hasProgress){
+    var answered=save.progress.answers.filter(function(v){return v!=null}).length;
+    html+='<span class="slabel">つづきがあるよ</span>'+
+      '<p class="smain">Q'+(save.progress.cur+1)+' / '+QUESTIONS.length+' まで進んでる</p>'+
+      '<p class="ssub">'+answered+'問答えたところで止まってる。そのまま続きからどうぞ。</p>';
+    go.textContent="つづきから診断する（Q"+(save.progress.cur+1)+" / "+QUESTIONS.length+"）";
+    go.onclick=function(){startQuiz(false)};
+  }else{
+    go.textContent="もう一回診断する";
+    go.onclick=function(){startQuiz(true)};
+  }
+  if(hasLast){
+    var c=CHARS[save.last.top];
+    html+=(hasProgress?'<div style="height:14px"></div>':"")+
+      '<span class="slabel">前回の結果'+(save.last.at?" ・ "+fmtDate(save.last.at):"")+'</span>'+
+      '<div class="srow"><img src="'+c.img+'" alt="'+esc(c.name)+'">'+
+      '<div><p class="smain" style="margin:0">'+esc(c.name)+'タイプ</p>'+
+      '<p class="ssub" style="margin:0">'+esc(c.catch)+'</p></div></div>';
+  }
+  if(save.plays>0){
+    html+='<p class="ssub" style="margin:12px 0 0">診断した回数 '+save.plays+'回 ・ 集めたタイプ '+
+      collectedCount()+' / '+CHARS.length+'</p>';
+  }
+  var btns="";
+  if(hasLast)btns+='<button class="sbtn" id="viewLast">前回の結果を見る</button>';
+  if(hasProgress)btns+='<button class="sbtn" id="freshStart">最初からやり直す</button>';
+  if(btns)html+='<div class="sbtns'+(hasLast&&hasProgress?" two":"")+'">'+btns+'</div>';
+  html+='<button class="sdel" id="delSave">このブラウザの記録を消す</button>';
+  box.hidden=false;
+  box.innerHTML=html;
+  if(hasLast)$("viewLast").onclick=viewLastResult;
+  if(hasProgress)$("freshStart").onclick=function(){startQuiz(true)};
+  $("delSave").onclick=function(){
+    if(!delArm){
+      delArm=true;
+      this.textContent="本当に消す？ もう一回タップで消える";
+      this.classList.add("arm");
+    }else deleteSave();
+  };
+}
+window.addEventListener("pagehide",function(){ if(!$("quiz").hidden)saveProgress(); });
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="hidden"&&!$("quiz").hidden)saveProgress();
+});
 
 function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;")}
 function charIntroHTML(c){
@@ -203,8 +395,14 @@ function gridHTML(){
   });
   $("grid").innerHTML = CHARS.map(function(c,i){
     if(curFilter!=="すべて"&&c.g!==curFilter)return "";
-    return '<button class="gcell'+(i===myIdx?" me":"")+'" data-i="'+i+'"><img loading="lazy" src="'+c.img+'" alt="'+esc(c.name)+'"><span>'+esc(c.name)+'</span></button>';
+    var got=save.history[i]||0;
+    return '<button class="gcell'+(i===myIdx?" me":"")+'" data-i="'+i+'">'+
+      (got?'<span class="badge">×'+got+'</span>':"")+
+      '<img loading="lazy" src="'+c.img+'" alt="'+esc(c.name)+'"><span>'+esc(c.name)+'</span></button>';
   }).join("");
+  $("allmeta").textContent = save.plays>0
+    ? "集めたタイプ "+collectedCount()+" / "+CHARS.length+"（×n は出た回数）・ タップでキャラ紹介"
+    : "タップでキャラ紹介";
   Array.prototype.forEach.call(document.querySelectorAll(".gcell"),function(b){
     b.onclick=function(){showChar(parseInt(b.getAttribute("data-i"),10))};
   });
@@ -310,6 +508,7 @@ function showQ(){
       else{finish();}
     };
   });
+  saveProgress();
 }
 function finish(){
   $("barfill").style.width="100%";
@@ -324,6 +523,7 @@ function finish(){
   var allSkip=answers.length===QUESTIONS.length&&answers.every(function(ai){return ai===-1});
   if(allSkip){
     myIdx=SPECIAL_IDX;lastResult={top:SPECIAL_IDX,summary:"全部「わからない」なあなたは、用意された選択肢に自分を当てはめない人。分からないことが、答えだった。"};
+    recordResult(SPECIAL_IDX);
     var sc=CHARS[SPECIAL_IDX];
     $("quiz").hidden=true;
     var r0=$("result");r0.hidden=false;
@@ -354,6 +554,7 @@ function finish(){
   }
   myIdx=ranked[0];
   lastResult={top:ranked[0]};
+  recordResult(ranked[0]);
   var c=CHARS[ranked[0]], max=score[ranked[0]]||1;
   $("quiz").hidden=true;
   var r=$("result"); r.hidden=false;
@@ -387,7 +588,7 @@ function copyResult(){
   if(!lastResult)return;
   var c=CHARS[lastResult.top];
   var text="ねこ診断の結果、僕は「"+c.name+"タイプ」でした！\n"+(c.one?c.name+"は、"+c.one+"\n":"")+(lastResult.summary||c.catch)+"\n#ねこ診断";
-  function done(){var t=$("toast");t.classList.add("on");setTimeout(function(){t.classList.remove("on")},1800)}
+  function done(){var t=$("toast");t.textContent="コピーした";t.classList.add("on");setTimeout(function(){t.classList.remove("on")},1800)}
   if(navigator.clipboard&&navigator.clipboard.writeText){
     navigator.clipboard.writeText(text).then(done,function(){fallback()});
   }else fallback();
@@ -403,22 +604,20 @@ function backToLast(){
   $("quiz").hidden=false;showQ();window.scrollTo({top:0});
 }
 function restart(){
-  answers=[];cur=0;lastResult=null;myIdx=-1;
+  answers=[];cur=0;lastResult=null;myIdx=-1;sessionCountedKey=null;
   $("result").hidden=true;$("allbox").hidden=true;$("start").hidden=true;
   $("quiz").hidden=false;showQ();window.scrollTo({top:0});
 }
-$("go").onclick=function(){
-  $("start").hidden=true;$("allbox").hidden=true;$("quiz").hidden=false;answers=[];cur=0;showQ();
-};
 $("seeall").onclick=function(){
   $("allbox").hidden=false;gridHTML();
   $("allbox").scrollIntoView({behavior:"smooth"});
 };
 $("back").onclick=function(){
   if(cur>0){cur--;showQ();}
-  else{$("quiz").hidden=true;$("start").hidden=false;window.scrollTo({top:0});}
+  else{$("quiz").hidden=true;$("start").hidden=false;renderSaveBox();window.scrollTo({top:0});}
 };
 castHTML();
+renderSaveBox();
 </script>
 </body>
 </html>
