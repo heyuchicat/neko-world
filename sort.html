@@ -68,6 +68,8 @@
       .counts { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
       .caps { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
       .caps .count-btn { min-height: 44px; }
+      .mixed { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .mixed .count-btn { min-height: 44px; }
       .label.mt { margin-top: 14px; }
       .count-btn {
         min-height: 52px; border-radius: 14px; border: 2px solid rgba(255,255,255,.16);
@@ -266,10 +268,12 @@
           <div class="counts" id="counts"></div>
           <p class="label mt">何段まで積む？<span class="sub">上までそろえたら立ち絵になるよ</span></p>
           <div class="caps" id="caps"></div>
+          <p class="label mt">別の色の上に置ける？<span class="sub">オンで難易度が下がる</span></p>
+          <div class="mixed" id="mixed"></div>
           <div class="legend" id="legend" aria-label="登場キャラ"></div>
         </div>
         <button class="start-btn" id="start" type="button">4色・4段でスタート！</button>
-        <p class="howto">
+        <p class="howto" id="setup-howto">
           試験管をタップすると、いちばん上のキャラが持ち上がるよ。移したい試験管をタップして注いでね。<br />
           移せるのは、空っぽの試験管か、いちばん上が同じキャラの試験管だけ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！
         </p>
@@ -296,10 +300,11 @@
           <button class="ctl" id="hint" type="button">ヒント</button>
           <button class="ctl" id="restart" type="button">やりなおし</button>
           <button class="ctl primary" id="newgame" type="button">新しい問題</button>
+          <button class="ctl" id="mixed-game" type="button" aria-pressed="false">別の色OK：オフ</button>
           <button class="ctl" id="sound" type="button" aria-pressed="true">音：オン</button>
         </div>
 
-        <p class="howto">
+        <p class="howto" id="game-howto">
           試験管をタップして、移したい試験管をタップ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！
         </p>
       </section>
@@ -336,6 +341,7 @@
       var COUNT_SUB = { 4: "こすもきゃっと", 5: "+ねこA", 6: "+シトリン", 7: "+こはく", 8: "+マダム", 9: "+コーラル", 10: "+しはん" };
 
       var colorCount = 4, capCount = 4;
+      var allowMixed = false; /* オンで別の色の上にも置ける（難易度が下がる） */
       var prevDone = {};
       var tubes = [], initial = [], undoStack = [];
       var moves = 0, selected = null, animating = false, won = false;
@@ -538,7 +544,7 @@
         var src = state[i], dst = state[j];
         if (i === j || !src.length || dst.length >= capCount) return 0;
         var top = topBlock(src);
-        if (dst.length && dst[dst.length - 1] !== top.color) return 0;
+        if (!allowMixed && dst.length && dst[dst.length - 1] !== top.color) return 0;
         if (!dst.length && top.count === src.length) return 0; /* relocating a uniform tube changes nothing */
         return Math.min(top.count, capCount - dst.length);
       }
@@ -558,6 +564,9 @@
       function solve(state, nodeCap, msBudget) {
         var seen = {}, nodes = 0;
         var deadline = Date.now() + (msBudget || 1000);
+        /* 別の色OKだと無限に積み替えられて探索が深くなりすぎるので深さに上限を付ける */
+        var units = state.reduce(function (a, t) { return a + t.length; }, 0);
+        var maxDepth = units * 4 + 30;
         function key(s) {
           return s.map(function (t) { return t.join(","); }).sort().join("|");
         }
@@ -569,16 +578,23 @@
             var i = m[0], j = m[1], k = m[2];
             if (!s[j].length && j !== firstEmpty) return;
             var score = 0;
-            if (s[j].length) score += 10;
-            if (s[j].length + k === capCount) score += 20;
+            var same = s[j].length && s[j][s[j].length - 1] === s[i][s[i].length - 1];
+            if (same) {
+              score += 10;
+              if (s[j].length + k === capCount) score += 20;
+            } else if (s[j].length) {
+              /* 別の色の上は最後の手段。いっぱいにすると塞がるのでさらに後回し */
+              score -= 10;
+              if (s[j].length + k === capCount) score -= 20;
+            }
             if (k === s[i].length) score += 5;
             list.push({ m: m, score: score });
           });
           list.sort(function (a, b) { return b.score - a.score; });
           return list.map(function (x) { return x.m; });
         }
-        function dfs(s) {
-          if (++nodes > nodeCap) return null;
+        function dfs(s, depth) {
+          if (++nodes > nodeCap || depth > maxDepth) return null;
           if ((nodes & 2047) === 0 && Date.now() > deadline) { nodes = nodeCap + 1; return null; }
           if (isWonState(s)) return [];
           var k = key(s);
@@ -590,13 +606,13 @@
             var next = clone(s);
             var moved = next[i].splice(next[i].length - cnt, cnt);
             next[j] = next[j].concat(moved);
-            var rest = dfs(next);
+            var rest = dfs(next, depth + 1);
             if (rest) return [[i, j]].concat(rest);
             if (nodes > nodeCap) return null;
           }
           return null;
         }
-        return dfs(clone(state));
+        return dfs(clone(state), 0);
       }
 
       function generate(n) {
@@ -722,10 +738,10 @@
         undoStack = []; moves = 0; selected = null; won = false; animating = false;
         prevDone = {};
         document.getElementById("overlay").classList.remove("open");
-        document.getElementById("setting-label").textContent = n + "色・" + cap + "段";
-        renderCounts(); renderCaps(); renderLegend(); updateStartLabel(); render();
-        setMsg(n === 4 && cap === 4 ? "こすもきゃっとの4人でスタート！試験管をタップしてね"
-                       : n + "色・" + cap + "段でスタート！試験管をタップしてね");
+        renderCounts(); renderCaps(); renderMixed(); renderLegend(); updateStartLabel(); render();
+        setMsg((n === 4 && cap === 4 ? "こすもきゃっとの4人でスタート！試験管をタップしてね"
+                       : n + "色・" + cap + "段でスタート！試験管をタップしてね") +
+               (allowMixed ? " 別の色の上にも置けるよ" : ""));
       }
       function selectTube(idx) {
         selected = idx;
@@ -845,7 +861,8 @@
 
       function showWin() {
         document.getElementById("win-text").textContent =
-          colorCount + "色・" + capCount + "段を " + moves + "手でそろえたよ！";
+          colorCount + "色・" + capCount + "段" + (allowMixed ? "（別の色OK）" : "") +
+          "を " + moves + "手でそろえたよ！";
         var faces = document.getElementById("win-faces");
         faces.innerHTML = "";
         for (var c = 0; c < colorCount; c++) {
@@ -895,6 +912,47 @@
           })(cap);
         }
       }
+      function updateSettingLabel() {
+        document.getElementById("setting-label").textContent =
+          colorCount + "色・" + capCount + "段" + (allowMixed ? "・別の色OK" : "");
+      }
+      function renderMixed() {
+        var box = document.getElementById("mixed");
+        box.innerHTML = "";
+        [[false, "オフ", "同じ色の上だけ"], [true, "オン", "かんたん"]].forEach(function (opt) {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "count-btn" + (opt[0] === allowMixed ? " active" : "");
+          b.setAttribute("aria-pressed", opt[0] === allowMixed ? "true" : "false");
+          b.setAttribute("aria-label", "別の色の上に置ける：" + opt[1]);
+          b.innerHTML = "<b>" + opt[1] + "</b><span>" + opt[2] + "</span>";
+          b.addEventListener("click", function () { setAllowMixed(opt[0], false); });
+          box.appendChild(b);
+        });
+        var gameBtn = document.getElementById("mixed-game");
+        gameBtn.textContent = "別の色OK：" + (allowMixed ? "オン" : "オフ");
+        gameBtn.setAttribute("aria-pressed", allowMixed ? "true" : "false");
+        document.getElementById("setup-howto").innerHTML = allowMixed
+          ? "試験管をタップすると、いちばん上のキャラが持ち上がるよ。移したい試験管をタップして注いでね。<br />" +
+            "空きがあれば別の色の上にも置けるよ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！"
+          : "試験管をタップすると、いちばん上のキャラが持ち上がるよ。移したい試験管をタップして注いでね。<br />" +
+            "移せるのは、空っぽの試験管か、いちばん上が同じキャラの試験管だけ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！";
+        document.getElementById("game-howto").textContent = allowMixed
+          ? "試験管をタップして、移したい試験管をタップ。空きがあれば別の色の上にも置けるよ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！"
+          : "試験管をタップして、移したい試験管をタップ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！";
+        updateSettingLabel();
+      }
+      function setAllowMixed(v, inGame) {
+        if (v === allowMixed) return;
+        allowMixed = v;
+        renderMixed();
+        sfx("pick", v ? 7 : 4);
+        if (inGame) {
+          clearHint();
+          setMsg(v ? "別の色の上にも置けるようになったよ（かんたん）"
+                   : "同じ色の上にだけ置けるよ");
+        }
+      }
       function renderLegend() {
         var box = document.getElementById("legend");
         box.innerHTML = "";
@@ -924,7 +982,7 @@
         document.getElementById("game").hidden = true;
         document.getElementById("setup").hidden = false;
         window.scrollTo(0, 0);
-        renderCounts(); renderCaps(); renderLegend(); updateStartLabel(); sfx("ui");
+        renderCounts(); renderCaps(); renderMixed(); renderLegend(); updateStartLabel(); sfx("ui");
       });
 
       /* ---------- controls ---------- */
@@ -957,6 +1015,9 @@
         setMsg("ヒント：" + CHARS[topBlock(tubes[i]).color].name + "を、光ってる試験管へ移してみて");
         sfx("hint");
       });
+      document.getElementById("mixed-game").addEventListener("click", function () {
+        if (!animating) setAllowMixed(!allowMixed, true);
+      });
       document.getElementById("sound").addEventListener("click", function () {
         soundOn = !soundOn;
         this.textContent = soundOn ? "音：オン" : "音：オフ";
@@ -972,7 +1033,7 @@
       });
 
       CHARS.forEach(function (ch) { var im = new Image(); im.src = ch.full; });
-      renderCounts(); renderCaps(); renderLegend(); updateStartLabel();
+      renderCounts(); renderCaps(); renderMixed(); renderLegend(); updateStartLabel();
     </script>
   </body>
 </html>
