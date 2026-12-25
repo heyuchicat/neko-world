@@ -298,15 +298,15 @@
   <div class="overlay" id="startOverlay">
     <div class="panel">
       <h1>ねこ<span class="accent">vs</span>ゾンビ</h1>
-      <p class="sub">ドラッグで左右に動いて、増える壁を選んで群れを大きく。ゾンビの群れを撃ち抜いて、最後のでかゾンビを倒そう。</p>
+      <p class="sub">走る→防衛→ねこAを送り込む→防衛の繰り返し。防衛では防護壁を撃って押し、動く壁の隙間を狙う。送り込みでは×壁で増やしてゾンビ砦を壊そう。</p>
       <div><span id="baseInfo"></span></div>
       <div class="howto">
         <span class="g-good">×2　+8<br>青い壁で増える</span>
         <span class="g-bad">−3　÷2<br>赤い壁で減る</span>
-        <span class="g-good">壁の下の「→○体」<br>通った後の人数</span>
+        <span class="g-good">+21 と ×3<br>多い方を計算して選ぶ</span>
         <span class="g-weapon">攻撃+1　貫通<br>橙の壁で武器強化</span>
         <span class="g-item">魚・コーヒー・バリア<br>道のアイテムを拾う</span>
-        <span class="g-bad">ゾンビに触れると<br>1体ずつ噛まれる</span>
+        <span class="g-item">防衛：壁を撃って押す<br>送り込み：×壁で増やす</span>
       </div>
       <button class="bigBtn" id="startBtn">スタート</button>
       <div><button class="smallBtn hidden" id="resetBtnStart">強化をリセットしてステージ1から</button></div>
@@ -325,7 +325,7 @@
       </div>
       <div id="upgradeBox" class="hidden">
         <p class="upgradeTitle">初期強化を1つ選ぼう！</p>
-        <p class="upgradeSub">選んだ分だけ強い状態で次のステージが始まる。クリアのたびに積み重なる。</p>
+        <p class="upgradeSub" id="upgradeSub">選んだ分だけ強い状態で次のステージが始まる。クリアのたびに積み重なる。</p>
         <div id="upgradeGrid"></div>
       </div>
       <button class="bigBtn" id="nextBtn">次のステージへ</button>
@@ -5983,13 +5983,13 @@ three/build/three.module.js:
   function roadYawAt(z) {
     return Math.atan(roadSlopeAt(scrollDist - z));
   }
-  function pickRoadCourse(isDefense) {
-    if (isDefense) {
-      roadShape = { id: "straight", name: "防衛広場", amp: 0, len: 150, dir: 1, phase: 0 };
+  function pickRoadCourse(isStationary) {
+    if (isStationary) {
+      roadShape = { id: "straight", name: stagePlan && stagePlan.type === "send" ? "送り込み広場" : "防衛広場", amp: 0, len: 150, dir: 1, phase: 0 };
       roadSurface = ROAD_SURFACES[0];
     } else {
-      /* 防衛を除いたラン回数で形を回し、向き・振幅・周期は毎回変える */
-      var runIndex = stage - Math.floor(stage / 3);
+      /* 防衛を除いたラン回数（奇数ステージ）で形を回し、向き・振幅・周期は毎回変える */
+      var runIndex = stagePlan ? stagePlan.runNo : 1;
       var base = ROAD_SHAPES[(runIndex - 1) % ROAD_SHAPES.length];
       roadShape = {
         id: base.id, name: base.name,
@@ -5998,7 +5998,7 @@ three/build/three.module.js:
         dir: Math.random() < 0.5 ? -1 : 1,
         phase: rand(-0.18, 0.18)
       };
-      roadSurface = ROAD_SURFACES[(stage - 1) % ROAD_SURFACES.length];
+      roadSurface = ROAD_SURFACES[(runIndex - 1) % ROAD_SURFACES.length];
     }
     roadMat.map = roadSurface.tex;
     roadMat.needsUpdate = true;
@@ -6274,16 +6274,11 @@ three/build/three.module.js:
     return names[g.stat] + (g.delta > 0 ? "+" + g.delta : g.delta);
   }
   function gateSub(g, c) {
-    /* 壁の下に「通った後の人数」を出す。計算させず、見て選べるようにする。
-       人数が変わったら buildGatePanel の redraw で描き直す。 */
+    /* 人数の壁は「+21」「×3」だけ見せる。通った後の人数は出さない。
+       どちらが多いかはプレイヤーが自分で計算して選ぶ。 */
     if (g.type === "branch") return g.sub;
     if (g.type === "weaponKind") return WEAPON_INFO[g.weapon].sub;
-    if (g.type === "count") {
-      var cur = c == null ? (typeof count !== "undefined" ? count : 5) : c;
-      var res = g.op === "+" ? cur + g.v : g.op === "×" ? cur * g.v
-        : g.op === "−" ? Math.max(0, cur - g.v) : Math.ceil(cur / g.v);
-      return "→ " + Math.min(999, res) + "体";
-    }
+    if (g.type === "count") return "";
     if (g.delta < 0) return "弱体…避けたい";
     return { atk: "球が強くなる", rate: "速く撃てる", pierce: "球が突き抜ける", spread: "斜めにも撃つ" }[g.stat];
   }
@@ -6972,6 +6967,165 @@ three/build/three.module.js:
   }
 
 
+
+  /* 防衛の押せる防護壁：撃つと奥へ滑り、ゾンビに押されると戻ってくる */
+  function buildPushWall(color) {
+    var g = new THREE.Group();
+    var panelMat = new THREE.MeshStandardMaterial({
+      color: 0x6ee7ff, transparent: true, opacity: 0.36, roughness: 0.18,
+      emissive: 0x1f7fa6, emissiveIntensity: 0.75, depthWrite: false, side: THREE.DoubleSide
+    });
+    var panel = new THREE.Mesh(new THREE.BoxGeometry(1.92, 1.85, 0.14), panelMat);
+    panel.position.y = 1.18;
+    panel.renderOrder = 3;
+    g.add(panel);
+    var frameMat = new THREE.MeshStandardMaterial({ color: color, roughness: 0.38, metalness: 0.45 });
+    [[0, 2.14, 2.08, 0.17], [0, 0.24, 2.08, 0.17]].forEach(function (cfg) {
+      var bar = new THREE.Mesh(new THREE.BoxGeometry(cfg[2], cfg[3], 0.24), frameMat);
+      bar.position.set(cfg[0], cfg[1], 0);
+      g.add(bar);
+    });
+    [-1.0, 1.0].forEach(function (x) {
+      var post = new THREE.Mesh(new THREE.BoxGeometry(0.17, 2.15, 0.26), frameMat);
+      post.position.set(x, 1.18, 0);
+      g.add(post);
+      var lamp = ball(0.10, 0.10, 0.10,
+        new THREE.MeshStandardMaterial({ color: 0x8ff7ff, emissive: 0x2a9cc9, emissiveIntensity: 1.8 }));
+      lamp.position.set(x, 2.38, 0);
+      lamp.castShadow = false;
+      g.add(lamp);
+    });
+    [-0.55, 0, 0.55].forEach(function (x) {
+      var chev = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.42, 4),
+        new THREE.MeshStandardMaterial({ color: 0xd8fbff, emissive: 0x2a9cc9, emissiveIntensity: 0.9, roughness: 0.35 }));
+      chev.rotation.x = -Math.PI / 2;
+      chev.position.set(x, 1.18, 0.17);
+      g.add(chev);
+    });
+    [-0.68, 0.68].forEach(function (x) {
+      [-0.30, 0.30].forEach(function (z) {
+        var wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.13, 16), mat(0x23232e, 0.55));
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(x, 0.24, z);
+        g.add(wheel);
+      });
+    });
+    var label = textSprite("防護壁", { fontSize: 66, color: "#bdf3ff", scale: 0.52 });
+    label.position.set(0, 2.62, 0.18);
+    g.add(label);
+    g.userData.panelMat = panelMat;
+    return pruneShadows(g, 0.85);
+  }
+
+  /* 送り込みステージの×壁／赤ブロック／ゾンビ砦／ワープ土管 */
+  function buildSendGate(mult) {
+    var g = new THREE.Group();
+    var panel = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.9, 0.12),
+      new THREE.MeshStandardMaterial({
+        color: 0x2b9fd8, transparent: true, opacity: 0.34, roughness: 0.2,
+        emissive: 0x146b9c, emissiveIntensity: 0.8, depthWrite: false, side: THREE.DoubleSide
+      }));
+    panel.position.y = 1.12;
+    panel.renderOrder = 3;
+    g.add(panel);
+    [-1.18, 1.18].forEach(function (x) {
+      var post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.25, 10), mat(0x1d4e79, 0.45));
+      post.position.set(x, 1.12, 0);
+      g.add(post);
+      var orb = ball(0.11, 0.11, 0.11,
+        new THREE.MeshStandardMaterial({ color: 0xbdf3ff, emissive: 0x2a9cc9, emissiveIntensity: 1.7 }));
+      orb.position.set(x, 2.32, 0);
+      orb.castShadow = false;
+      g.add(orb);
+    });
+    var top = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.14, 0.18), mat(0x7dd8ff, 0.4));
+    top.position.y = 2.12;
+    g.add(top);
+    var label = textSprite("×" + mult, { fontSize: 96, color: "#ffffff", scale: 1.05 });
+    label.position.set(0, 1.28, 0.22);
+    g.add(label);
+    var sub = textSprite("ねこAが増える", { fontSize: 52, color: "#d8fbff", scale: 0.5 });
+    sub.position.set(0, 0.48, 0.22);
+    g.add(sub);
+    return pruneShadows(g, 0.85);
+  }
+  function buildSendBlock() {
+    var g = new THREE.Group();
+    var body = new THREE.Mesh(new THREE.BoxGeometry(2.25, 1.55, 0.95),
+      new THREE.MeshStandardMaterial({ color: 0xb83a4a, roughness: 0.72 }));
+    body.position.y = 0.82;
+    g.add(body);
+    var top = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.24, 1.05), mat(0x7a2430, 0.8));
+    top.position.y = 1.68;
+    g.add(top);
+    [-0.75, 0, 0.75].forEach(function (x) {
+      var stripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.35, 0.06), mat(0xffd94d, 0.55));
+      stripe.position.set(x, 0.82, 0.51);
+      stripe.rotation.z = 0.35;
+      g.add(stripe);
+    });
+    var label = textSprite("ブロック", { fontSize: 58, color: "#ffe1a1", scale: 0.58 });
+    label.position.set(0, 2.12, 0.2);
+    g.add(label);
+    return pruneShadows(g, 0.85);
+  }
+  function buildZombieBase() {
+    var g = new THREE.Group();
+    var body = new THREE.Mesh(new THREE.BoxGeometry(2.65, 2.05, 1.45),
+      new THREE.MeshStandardMaterial({ color: 0x6e3a5e, roughness: 0.85 }));
+    body.position.y = 1.05;
+    g.add(body);
+    var roof = new THREE.Mesh(new THREE.ConeGeometry(2.05, 1.05, 4), mat(0x3d2440, 0.9));
+    roof.rotation.y = Math.PI / 4;
+    roof.scale.set(1, 1, 0.62);
+    roof.position.y = 2.58;
+    g.add(roof);
+    var door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.45, 0.12), mat(0x1c1420, 0.95));
+    door.position.set(0, 0.78, 0.76);
+    g.add(door);
+    [-0.82, 0.82].forEach(function (x) {
+      var eye = ball(0.15, 0.19, 0.07,
+        new THREE.MeshStandardMaterial({ color: 0xffd94d, emissive: 0xd9a441, emissiveIntensity: 1.6 }));
+      eye.position.set(x, 1.62, 0.76);
+      eye.castShadow = false;
+      g.add(eye);
+      var tower = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 2.5, 12), mat(0x54304e, 0.9));
+      tower.position.set(x * 1.55, 1.25, -0.15);
+      g.add(tower);
+      var cap = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.65, 12), mat(0x2c1c34, 0.9));
+      cap.position.set(x * 1.55, 2.82, -0.15);
+      g.add(cap);
+    });
+    var label = textSprite("ゾンビ砦", { fontSize: 66, color: "#ff8b96", scale: 0.72 });
+    label.position.set(0, 3.42, 0.25);
+    g.add(label);
+    return pruneShadows(g, 0.85);
+  }
+  function buildWarpPipe() {
+    var g = new THREE.Group();
+    var pts = [
+      new THREE.Vector3(2.5, 0.72, -10.5), new THREE.Vector3(3.45, 1.35, -12.4),
+      new THREE.Vector3(3.3, 2.05, -15.6), new THREE.Vector3(1.25, 2.55, -17.6),
+      new THREE.Vector3(-1.25, 2.55, -18.3), new THREE.Vector3(-2.5, 0.78, -18.6)
+    ];
+    var tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 42, 0.42, 14),
+      new THREE.MeshStandardMaterial({ color: 0x63c93f, roughness: 0.42, emissive: 0x2c6e14, emissiveIntensity: 0.35 }));
+    tube.castShadow = true;
+    g.add(tube);
+    [[2.5, -10.5], [-2.5, -18.6]].forEach(function (cfg) {
+      var ring = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.13, 10, 24), mat(0x8fe86b, 0.4));
+      ring.position.set(cfg[0], 0.75, cfg[1]);
+      g.add(ring);
+      var hole = new THREE.Mesh(new THREE.CircleGeometry(0.48, 24), mat(0x10240c, 0.95));
+      hole.position.set(cfg[0], 0.75, cfg[1] + 0.03);
+      g.add(hole);
+    });
+    var label = textSprite("ワープ土管", { fontSize: 58, color: "#c9f5ae", scale: 0.58 });
+    label.position.set(2.5, 1.92, -10.5);
+    g.add(label);
+    return pruneShadows(g, 0.85);
+  }
+
   /* ================= 景観ゾーン：滝／橋／トンネル =================
      道の区間ごとに景色が切り替わる。滝は毒を洗い流し、橋は風で流され、
      トンネルは暗くてゾンビが速い。見た目だけの飾りにはしない。 */
@@ -7445,6 +7599,16 @@ three/build/three.module.js:
   overflowCats.castShadow = false; /* 群れの影は楕円1枚で代用する */
   overflowCats.frustumCulled = false;
   scene.add(overflowCats);
+  /* 送り込みステージで走るねこAたち（軽量モデルをまとめて描く） */
+  var sentCatMesh = new THREE.InstancedMesh(
+    mergedCatGeometry(),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58 }),
+    260);
+  sentCatMesh.count = 0;
+  sentCatMesh.castShadow = false;
+  sentCatMesh.frustumCulled = false;
+  scene.add(sentCatMesh);
+  var sentDummy = new THREE.Object3D();
   var countSprite = textSprite("×5", { fontSize: 84, color: "#ffd94d", scale: 0.72 });
   scene.add(countSprite);
   var countSpriteText = "×5";
@@ -7818,7 +7982,7 @@ three/build/three.module.js:
   var flashVeil = document.getElementById("flashVeil");
 
   function updateHUD() {
-    elStage.textContent = "STAGE " + stage;
+    elStage.textContent = "STAGE " + stage + " ・ " + stageTypeName(stage);
     /* elCount は frame() で転がして表示する */
     elWAtk.textContent = atkLv;
     elWRate.textContent = rateLv;
@@ -7905,9 +8069,12 @@ three/build/three.module.js:
   var islands = [], switches = [], superItems = [];
   var scenery = [], tunnelActive = false;
   var defenseMode = false, defenseState = null;
+  var defenseWalls = []; /* 防衛の押せる防護壁（レーンごと） */
+  var sendMode = false, sendState = null, sentCats = [], sendDecor = null;
   var superItemSeq = 0;
   var events = [], gateIdx = 0, waveIdx = 0, itemIdx = 0;
   var boss = null, bossMode = false, bossKind = "boss";
+  var bossPending = false, bossPendingT = 0; /* ボス接近中：壁が残っている間は登場を待つ */
   var celebrating = false; /* ボス撃破演出中：前に進まず、みんなで跳ねる */
   var bonusSpawnT = 0, bonusKills = 0;
   var gateDeck = [], itemDeck = [], waveDeck = [];
@@ -7947,23 +8114,38 @@ three/build/three.module.js:
     fork: "道の分岐", moving: "動く壁", switch: "スイッチ", treasure: "スーパーアイテム", weaponChoice: "武器交換"
   };
   var stagePlan = null;
+  /* 交互の順番：走る → 防衛 → 送り込む → 防衛 → 走る … */
+  function stageTypeFor(st) {
+    if (st % 2 === 0) return "defense";
+    return ((st + 1) / 2) % 2 === 1 ? "run" : "send";
+  }
+  function stageTypeName(st) {
+    var t = stageTypeFor(st);
+    return t === "defense" ? "防衛" : (t === "send" ? "送り込む" : "走る");
+  }
   function makeStagePlan() {
-    /* 3ステージに1回は走らない防衛ステージ。固定で敵を迎え撃ちながら
-       スーパーアイテムを何発も撃って開ける。 */
-    var type = stage % 3 === 0 ? "defense" : "run";
-    var gimmicks = GIMMICK_SETS[Math.min(stage - 1, GIMMICK_SETS.length - 1)];
-    if (stage > GIMMICK_SETS.length) {
-      gimmicks = GIMMICK_SETS[6 + ((stage - 7) % 4)];
+    /* ステージは交互：走る → 防衛 → 送り込む → 防衛。
+       ギミックの解禁はステージ数ではなくラン回数で進める。 */
+    var type = stageTypeFor(stage);
+    var runNo = Math.max(1, Math.ceil((stage - 1) / 4) + (type === "run" ? 1 : 0)); /* 何回目のランか */
+    var defenseNo = Math.floor(stage / 2); /* 何回目の防衛か（1,2,3…） */
+    var sendNo = Math.max(1, Math.round((stage + 1) / 4)); /* 何回目の送り込みか */
+    var gimmicks = GIMMICK_SETS[Math.min(runNo - 1, GIMMICK_SETS.length - 1)];
+    if (runNo > GIMMICK_SETS.length) {
+      gimmicks = GIMMICK_SETS[6 + ((runNo - 7) % 4)];
     }
-    if (type === "defense") gimmicks = [];
+    if (type !== "run") gimmicks = [];
     return {
       type: type,
+      runNo: runNo,
+      defenseNo: defenseNo,
+      sendNo: sendNo,
       specials: [],
       theme: THEMES[(stage - 1) % THEMES.length],
       gimmicks: gimmicks,
       route: null,          /* 枝分かれで選んだルート */
       roadName: "", surfaceName: "",
-      branchKind: stage % 2 === 0 ? "build" : "risk",
+      branchKind: runNo % 2 === 0 ? "build" : "risk",
       windPhase: "calm", windT: rand(3.5, 5.5), windDir: 1,
       narrowFrom: -1, narrowTo: -1, narrowWarned: false, sceneryIdx: 0
     };
@@ -7984,9 +8166,10 @@ three/build/three.module.js:
     hemiLight.groundColor.set(th.hemiGround);
   }
   function stageIntroText() {
-    if (stagePlan.type === "defense") return stagePlan.theme.name + "　・　防衛！3レーンを迎え撃て";
+    if (stagePlan.type === "defense") return "防衛！　防護壁を撃って押し、動く壁の隙間を狙え";
+    if (stagePlan.type === "send") return "送り込め！　×壁で増やしてゾンビ砦を壊せ";
     var parts = stagePlan.gimmicks.map(function (g) { return GIMMICK_NAMES[g]; });
-    return stagePlan.theme.name + (parts.length ? "　・　" + parts.join("／") : "");
+    return "走れ！　" + stagePlan.theme.name + (parts.length ? "　・　" + parts.join("／") : "");
   }
 
   function buildEvents() {
@@ -7996,17 +8179,17 @@ three/build/three.module.js:
     gateDeck = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 1, 3, 5, 8]);
     itemDeck = shuffle(["fish", "coffee", "barrier", "bomb", "slow", "coffee", "fish", "barrier"]);
     waveDeck = shuffle(["rows", "wall", "vee", "columns", "cluster", "lanes", "shieldwall", "rows", "vee", "lanes"]);
-    pickRoadCourse(stagePlan.type === "defense");
-    if (stagePlan.type === "defense") {
+    pickRoadCourse(stagePlan.type !== "run");
+    if (stagePlan.type !== "run") {
       totalDist = 100;
       return;
     }
     /* 道の分岐は毎ステージ必ず1回（7以降は2回）。他は組み合わせが変わる */
-    if (stage === 1) stagePlan.specials = ["fork"];
-    else if (stage === 2) stagePlan.specials = ["fork", "moving"];
-    else if (stage >= 4) {
+    if (stagePlan.runNo === 1) stagePlan.specials = ["fork"];
+    else if (stagePlan.runNo === 2) stagePlan.specials = ["fork", "moving"];
+    else if (stagePlan.runNo >= 3) {
       stagePlan.specials = ["fork"].concat(shuffle(["moving", "switch", "treasure"]).slice(0, 2));
-      if (stage >= 7) stagePlan.specials.push("fork");
+      if (stagePlan.runNo >= 4) stagePlan.specials.push("fork");
     }
     if (stagePlan.specials.indexOf("fork") >= 0) {
       /* 分岐で道が広がる区間と狭い橋は重ねない */
@@ -8020,7 +8203,7 @@ three/build/three.module.js:
                "zombies", "zombies", "zombies", "zombies",
                "item", "item",
                "barricade"];
-    if (stage >= 3 || hasGimmick("narrow")) seq.push("barricade");
+    if (stagePlan.runNo >= 2 || hasGimmick("narrow")) seq.push("barricade");
     if (hasGimmick("rush")) seq.push("zombies", "zombies");
     shuffle(seq);
     /* 同じ種類が3連続しないよう軽くほぐす */
@@ -8048,7 +8231,9 @@ three/build/three.module.js:
       d += rand(18, 23) - Math.min(3, stage * 0.3); /* 判断は約1.7秒ごと */
       events.push({ at: Math.round(d), type: type, done: false });
     });
-    totalDist = Math.round(d + 42);
+    /* 最後の壁・アイテムは出現から62進んでやっと手元に来る。
+       ボスはそれを通り過ぎてからでないと、壁の向こうにいきなり現れてしまう */
+    totalDist = Math.round(d + 80);
     /* 分岐マップ（島＋左右の内容）とスイッチ（パッド＋ロック＋報酬）は
        区間が長いので、後続イベントをその分後ろへずらす */
     var shift = 0;
@@ -8058,6 +8243,7 @@ three/build/three.module.js:
       else if (ev.type === "switch") shift += 28;
     });
     totalDist += shift;
+    events.push({ at: totalDist - 24, type: "bossWarn", done: false });
     events.push({ at: totalDist, type: "boss", done: false });
     if (hasGimmick("narrow")) {
       stagePlan.narrowFrom = Math.round(totalDist * rand(0.42, 0.52));
@@ -8096,11 +8282,20 @@ three/build/three.module.js:
     superItems = [];
     defenseMode = false; defenseState = null;
     if (defenseDecor) { disposeSprites(defenseDecor); scene.remove(defenseDecor); defenseDecor = null; }
+    defenseWalls.forEach(function (w) {
+      disposeSprites(w.obj); scene.remove(w.obj);
+      if (w.hpSprite) { scene.remove(w.hpSprite); w.hpSprite.material.map.dispose(); }
+    });
+    defenseWalls = [];
+    sendMode = false; sendState = null; sentCats = [];
+    sentCatMesh.count = 0;
+    if (sendDecor) { disposeSprites(sendDecor); scene.remove(sendDecor); sendDecor = null; }
     enemyShots.forEach(function (sh) { sh.active = false; sh.mesh.visible = false; });
     charging = false; chargeT = 0; chargePinged = false;
     bulletPool.forEach(function (b) { b.active = false; });
     bulletMesh.count = 0;
     boss = null; bossMode = false;
+    bossPending = false; bossPendingT = 0;
   }
 
   function resetStage() {
@@ -8120,7 +8315,9 @@ three/build/three.module.js:
     document.getElementById("bossBarWrap").classList.remove("show");
     buildEvents();
     defenseMode = stagePlan.type === "defense";
+    sendMode = stagePlan.type === "send";
     if (defenseMode) spawnDefense();
+    if (sendMode) spawnSend();
     elProgress.style.width = "0%";
     progressShown = -1;
     updateHUD();
@@ -8165,6 +8362,19 @@ three/build/three.module.js:
     chargeT = 0; chargePinged = false;
     updateChargeUI();
     if (mode !== "playing" || count <= 0 || celebrating) return;
+    if (sendMode) {
+      /* 送り込みではタメた分だけねこAを一気に送り出す */
+      var burstN = 6 + Math.round(power * 24);
+      for (var sci = 0; sci < burstN; sci++) {
+        spawnSentCat(playerX + rand(-0.55, 0.55), -0.9 - rand(0, 0.8), rand(-1.1, 1.1));
+      }
+      shake = Math.max(shake, 0.10 + power * 0.25);
+      burst(playerX, 1.15, -1.0, 0x8ff7ff, 18 + Math.round(power * 26), 3.2);
+      if (power >= 0.55) addFloater(playerX, 2.9, -1, power >= 1 ? "MAX送り込み！" : "一斉送り込み！", "#8ff7ff", 31);
+      sfx.chargeShot(power);
+      cats.forEach(function (ct) { ct.pop = 1; });
+      return;
+    }
     var dmg = Math.round((atkLv + Math.floor(count / 18)) * (7 + power * 24) + count * power * 0.4);
     fireBullet(playerX, 1.05, -1.15, 0, dmg, 999, {
       kind: "charge", vz: -40, splash: 1.05 + power * 1.75, bs: 1.5 + power * 2.7
@@ -8416,6 +8626,7 @@ three/build/three.module.js:
       shieldBroken: false, guardT: 0, spitTimer: rand(0.7, 1.4), spitCount: 0,
       healTimer: rand(1.6, 2.8), laneX: null, laneUntilZ: -7,
       freezeT: 0, tintState: "", skillTimer: 5.4, skillWarned: false,
+      introT: 0, introLanded: false,
       chargePhase: 0, chargeHit: false
     };
     if (entry.obj.userData.shieldPlate) entry.obj.userData.shieldPlate.visible = true;
@@ -8533,7 +8744,7 @@ three/build/three.module.js:
     var baseX = rand(-1.6, 1.6);
     for (var i = 0; i < n; i++) {
       var x = clamp(baseX + (i - (n - 1) / 2) * 1.25 + rand(-0.2, 0.2), -2.9, 2.9);
-      var z = (bossMode || defenseMode) ? -11.5 - rand(0, 2) : -17 - rand(0, 4);
+      var z = (bossMode || defenseMode || sendMode) ? -11.5 - rand(0, 2) : -17 - rand(0, 4);
       var bz = spawnZombie("bonus", x, z, 1);
       burst(x, 0.9, z, 0xffd94d, 8, 1.8);
       void bz;
@@ -8568,22 +8779,105 @@ three/build/three.module.js:
     brute:   { name: "地面叩き", desc: "真ん中を叩く。端へ逃げろ" },
     healer:  { name: "大回復", desc: "自分と子分を大きく回復する" }
   };
+  /* ボス登場の前提：手前に壁（選択の壁・バリケード・分岐の島・ロック）が
+     残っている間は出さない。壁が凍ったままボスの前後に残るのが一番理不尽なため。
+     近くのアイテムも取り切れるまで待つ。 */
+  function bossFieldBlocked() {
+    for (var i = 0; i < gates.length; i++) if (!gates[i].applied && gates[i].z < 2) return true;
+    for (var j = 0; j < barricades.length; j++) {
+      var b = barricades[j];
+      if (!b.broken && !b.open && b.z < 1.5) return true;
+    }
+    for (var k = 0; k < islands.length; k++) if (islands[k].z - islands[k].length < 1.5) return true;
+    for (var m = 0; m < switches.length; m++) if (switches[m].z < 1.5) return true;
+    for (var n = 0; n < items.length; n++) {
+      if (!items[n].stationary && !items[n].taken && items[n].z > -24 && items[n].z < 1.5) return true;
+    }
+    for (var q = 0; q < superItems.length; q++) {
+      if (!superItems[q].opened && !superItems[q].stationary && superItems[q].z > -24 && superItems[q].z < 1.5) return true;
+    }
+    return false;
+  }
+  /* 登場の瞬間に残っている道中の物は、ボスの咆哮で吹き飛ばして盤面を空にする */
+  function clearFieldForBoss() {
+    gates.forEach(function (g) {
+      burst(g.isSide ? g.centerX : 0, 1.6, Math.max(g.z, -30), 0x9be8ff, 22, 3.2);
+      scene.remove(g.group);
+      g.leftPanel.userData.dispose();
+      if (g.rightPanel !== g.leftPanel) g.rightPanel.userData.dispose();
+    });
+    gates = [];
+    items.forEach(function (it) { disposeSprites(it.obj); scene.remove(it.obj); });
+    items = [];
+    barricades.forEach(function (b) {
+      burst(b.x, 1.0, Math.max(b.z, -30), 0xc9a06a, 20, 3.2);
+      disposeSprites(b.obj);
+      scene.remove(b.obj);
+      if (b.hpSprite) { scene.remove(b.hpSprite); b.hpSprite.material.map.dispose(); }
+    });
+    barricades = [];
+    islands.forEach(function (isl) { disposeSprites(isl.group); scene.remove(isl.group); });
+    islands = [];
+    scenery.forEach(function (sc) { disposeSprites(sc.group); scene.remove(sc.group); });
+    scenery = [];
+    tunnelActive = false;
+    switches.forEach(function (sw) { disposeSprites(sw.obj); scene.remove(sw.obj); });
+    switches = [];
+    superItems.forEach(function (si) {
+      disposeSprites(si.obj);
+      scene.remove(si.obj);
+      if (si.hpSprite) { scene.remove(si.hpSprite); si.hpSprite.material.map.dispose(); }
+    });
+    superItems = [];
+    zombies.forEach(function (z) {
+      if (z.kind !== "bonus" && !z.dead) {
+        z.dead = true; z.deathT = 0.18;
+        burst(z.x, 1.0, z.z, 0x8df0b3, 14, 2.6);
+      }
+    });
+    enemyShots.forEach(function (sh) { sh.active = false; sh.mesh.visible = false; });
+    bulletPool.forEach(function (bl) { bl.active = false; bl.target = null; });
+  }
+  function warnBossApproach() {
+    showBanner("ボス接近！", "この先、でかゾンビが現れる。構えろ！", "#ff5d6c");
+    sfx.skillWarn();
+    flashScreen("rgba(255,60,80,.5)", 0.16);
+    shake = Math.max(shake, 0.14);
+    addFloater(0, 4.2, -12, "⚠ ボス接近 ⚠", "#ff5d6c", 30);
+  }
+  function startBossIntro() {
+    if (bossMode || bossPending || boss) return;
+    if (defenseMode) { spawnBoss(); return; }
+    /* 壁を通り過ぎるまで走り続け、その間に警告を見せる。
+       最低1.1秒は溜めて、いきなり出た感じにしない */
+    bossPending = true;
+    bossPendingT = 0;
+    warnBossApproach();
+  }
   function spawnBoss() {
+    bossPending = false; bossPendingT = 0;
     bossMode = true;
     if (defenseMode) distance = totalDist;
+    else clearFieldForBoss();
     var def = BOSS_KINDS[(stage - 1) % BOSS_KINDS.length];
     bossKind = def.kind;
     document.getElementById("bossName").textContent = def.name;
     /* 強化した分だけボスが硬くなりすぎると積み重ねの実感が消えるので、
        数・攻撃力への連動は弱めにして、ステージ進行分だけ硬くする */
     var bossHp = 120 + count * 7 + atkLv * 30 + stage * 45; /* 群れが大きいほど溶ける */
-    boss = spawnZombie(def.kind, 0, -34, bossHp / ({ boss: 100, poison: 7, fast: 3, brute: 30, shield: 16, spitter: 9, splitter: 14, healer: 11 }[def.kind]), true);
+    /* 登場演出：空から落ちて着地→咆哮しながら迫る（updateBoss／syncScene）。
+       演出中は無敵で、攻撃もしてこない */
+    boss = spawnZombie(def.kind, 0, -16.5, bossHp / ({ boss: 100, poison: 7, fast: 3, brute: 30, shield: 16, spitter: 9, splitter: 14, healer: 11 }[def.kind]), true);
+    boss.introT = 1.7;
+    boss.introLanded = false;
+    boss.entered = false;
     document.getElementById("bossBarWrap").classList.add("show");
     elBossFill.style.width = "100%";
-    showBanner(def.name + "！", "固有技「" + BOSS_SKILLS[def.kind].name + "」：" + BOSS_SKILLS[def.kind].desc, "#ff8b96");
-    sfx.die();
-    shake = Math.max(shake, 0.25);
-    spawnRing(0, 0.4, -14, 0xff5d6c, 3.4, 0.8);
+    showBanner(def.name + "！", "固有技「" + BOSS_SKILLS[def.kind].name + "」：" + BOSS_SKILLS[def.kind].desc, "#ff8b96", true);
+    sfx.skillWarn();
+    flashScreen("rgba(255,60,80,.5)", 0.20);
+    spawnRing(0, 0.4, -16.5, 0xff5d6c, 3.6, 0.9);
+    addFloater(0, 5.4, -16.5, "！", "#ff5d6c", 46);
   }
 
   function spawnItem() {
@@ -8675,19 +8969,25 @@ three/build/three.module.js:
     }
     waveIdx++;
   }
-  function spawnLaneItem(kind, laneX, zOff) {
+  function spawnLaneItem(kind, laneX, zOff, xOff) {
+    var ix = laneX + (xOff || 0);
     var obj = buildItem(kind);
-    obj.position.set(laneX, 1.05, SPAWN_Z + zOff);
+    obj.position.set(ix, 1.05, SPAWN_Z + zOff);
     scene.add(obj);
-    items.push({ obj: obj, kind: kind, x: laneX, z: SPAWN_Z + zOff, taken: false, spin: rand(0, 6) });
+    items.push({ obj: obj, kind: kind, x: ix, z: SPAWN_Z + zOff, taken: false, spin: rand(0, 6) });
   }
   function spawnLaneContent(theme, laneX, laneMin, laneMax, widthScale, biome) {
     var c = Math.max(count, 4);
+    /* 爆弾はレーン中央に置かない。中央だと狭い分岐路では避けられず、
+       使いたくない場面で強制発動してしまう。レーンの端に寄せ、
+       反対側に寄れば素通りでき、欲しければ端へ寄って取る形にする */
+    var bombOff = (laneX < -0.4 ? -1 : 1) * clamp((laneMax - laneMin) * 0.28, 0.62, 0.9);
     /* 別マップごとの中身：滝は魚、橋はコーヒー、トンネルは速い敵と爆弾 */
     if (biome === "waterfall") spawnLaneItem("fish", laneX, -58);
     else if (biome === "bridge") spawnLaneItem("coffee", laneX, -58);
     else if (biome === "tunnel") {
-      spawnLaneItem("bomb", laneX, -58);
+      /* 合流点（-58）より手前で、まだレーンが分かれているうちに置く */
+      spawnLaneItem("bomb", laneX, -53, bombOff);
       spawnLaneEnemies(laneX, 3, ["fast", "fast", "fast"]);
     }
     if (theme === "count") {
@@ -8720,17 +9020,18 @@ three/build/three.module.js:
       var dangerDef = Math.random() < 0.5 ? countGate("×", 3) : weaponGate("atk", 2);
       spawnSideGate(dangerDef, laneX, SPAWN_Z - 18, widthScale, laneMin, laneMax);
       spawnLaneEnemies(laneX, 11, ["shield", "fast", null, "spitter", "splitter", null, "healer", "fast", null, "shield", null]);
-      spawnLaneItem("bomb", laneX, -52);
+      spawnLaneItem("bomb", laneX, -52, bombOff);
     }
   }
   function spawnFork() {
     var layout = "double";
-    if (stage >= 4) layout = ["double", "triple", "stagger", "triple"][randi(0, 3)];
-    else if (stage >= 3 && Math.random() < 0.35) layout = "stagger";
+    var runNo = stagePlan ? stagePlan.runNo : Math.ceil(stage / 2);
+    if (runNo >= 3) layout = ["double", "triple", "stagger", "triple"][randi(0, 3)];
+    else if (runNo >= 2 && Math.random() < 0.35) layout = "stagger";
     var themePool = shuffle(["count", "weapon", "choice", "treasure", "safe", "danger"]);
     /* 序盤は分かりやすい組み合わせから */
-    if (stage === 1) themePool = ["count", "weapon"];
-    else if (stage === 2) themePool = shuffle(["count", "choice", "treasure"]).concat(themePool);
+    if (runNo === 1) themePool = ["count", "weapon"];
+    else if (runNo === 2) themePool = shuffle(["count", "choice", "treasure"]).concat(themePool);
     var laneCount = layout === "triple" ? 3 : 2;
     var themes = themePool.slice(0, laneCount);
     var biomes = shuffle(["waterfall", "bridge", "tunnel"]).slice(0, laneCount);
@@ -8839,8 +9140,9 @@ three/build/three.module.js:
     var obj = buildSuperItem(kind);
     obj.position.set(x, 1.45, z);
     scene.add(obj);
-    /* 防衛では約15〜25秒撃ち続ける硬さ、道中では通り過ぎる前に開ける硬さ */
-    var hp = Math.max(90, Math.round(estimatedDps() * (stationary ? 7 : 2.4) + (stationary ? 80 : 40)));
+    /* 防衛では約15〜25秒撃ち続ける硬さ、道中では通り過ぎる前に開ける硬さ。
+       最初の防衛（ステージ2）は強化がまだ1回分なので少し柔らかくする。 */
+    var hp = Math.max(90, Math.round(estimatedDps() * (stationary ? (stage === 2 ? 5.2 : 7) : 2.4) + (stationary ? 80 : 40)));
     var hpSprite = textSprite("HP " + hp, { fontSize: 66, color: "#ffd94d", scale: 0.85 });
     hpSprite.position.set(x, 4.15, z);
     scene.add(hpSprite);
@@ -8871,7 +9173,7 @@ three/build/three.module.js:
   }
   function spawnDefense() {
     var kinds = ["goldfish", "chest", "bigcoffee"];
-    var kind = kinds[Math.floor(stage / 3 - 1) % 3];
+    var kind = kinds[(stagePlan.defenseNo - 1) % 3];
     defenseState = { phase: "item", waveTimer: 1.1, waves: 0, bossTimer: 0 };
     defenseDecor = buildDefenseLanes();
     scene.add(defenseDecor);
@@ -8880,6 +9182,12 @@ three/build/three.module.js:
     var padPool = shuffle(["charge", "missile", "laser", "frost"]);
     spawnWeaponPad(-2.15, padPool[0] + "Gun");
     spawnWeaponPad(2.15, padPool[1] + "Gun");
+    /* レーンごとの押せる防護壁＋横に滑る動く壁 */
+    spawnDefenseWalls();
+    spawnDefenseMovingWall(-12.8, rand(0, Math.PI * 2), 0.72 + stagePlan.defenseNo * 0.07);
+    if (stagePlan.defenseNo >= 2) {
+      spawnDefenseMovingWall(-20.6, rand(0, Math.PI * 2), 0.62 + stagePlan.defenseNo * 0.06);
+    }
     document.getElementById("bossName").textContent = "スーパーアイテム：" + SUPER_INFO[kind].name;
     document.getElementById("bossBarWrap").classList.add("show");
     elBossFill.style.width = "100%";
@@ -8888,6 +9196,7 @@ three/build/three.module.js:
     defenseState.waves++;
     var n = Math.min(15, 6 + stage + Math.floor(defenseState.waves * 0.7));
     var hpScale = zombieHpScale(2 + defenseState.waves * 0.35);
+    if (stage === 2) { n = Math.max(5, n - 2); hpScale *= 0.82; } /* 最初の防衛は少し手加減 */
     var lanes = [-2.35, 0, 2.35];
     for (var i = 0; i < n; i++) {
       var lane = i % 3;
@@ -8907,8 +9216,337 @@ three/build/three.module.js:
     }
     waveIdx++;
     if (defenseState.waves === 1) {
-      addFloater(0, 3.6, -4, "3レーンから来る！盾はタメ砲で", "#ff8b96", 28);
+      addFloater(0, 3.6, -6, "防護壁を撃って押せ！", "#bdf3ff", 25);
     }
+  }
+
+
+  /* ---------- 防衛：押せる防護壁と動く壁 ---------- */
+  function refreshDefenseWallHp(w) {
+    var step = Math.max(1, Math.round(w.maxHp / 14));
+    var shown = Math.max(0, Math.ceil(w.hp / step) * step);
+    if (shown === w.hpShown) return;
+    w.hpShown = shown;
+    var old = w.hpSprite.material.map;
+    var sp = textSprite("壁HP " + shown, { fontSize: 56, color: "#bdf3ff", scale: 0.55 });
+    w.hpSprite.material.map = sp.material.map;
+    w.hpSprite.material.needsUpdate = true;
+    if (old) old.dispose();
+  }
+  function spawnDefenseWalls() {
+    var lanes = [[-2.35, 0x2b7fb8], [0, 0xd9a441], [2.35, 0xa83246]];
+    lanes.forEach(function (cfg, i) {
+      var obj = buildPushWall(cfg[1]);
+      obj.position.set(cfg[0], 0, -4.8);
+      scene.add(obj);
+      var hp = 95 + stagePlan.defenseNo * 32;
+      var hpSprite = textSprite("壁HP " + hp, { fontSize: 56, color: "#bdf3ff", scale: 0.55 });
+      hpSprite.position.set(cfg[0], 3.15, -4.8);
+      scene.add(hpSprite);
+      defenseWalls.push({
+        id: i, obj: obj, hpSprite: hpSprite, x: cfg[0], z: -4.8, vz: 0,
+        hp: hp, maxHp: hp, hpShown: hp, broken: false, respawnT: 0, shoveCd: 0
+      });
+    });
+  }
+  function spawnDefenseMovingWall(z, phase, speed) {
+    var obj = buildMovingWall();
+    obj.scale.set(0.74, 0.74, 0.74);
+    obj.position.z = z;
+    scene.add(obj);
+    var hp = Math.round(estimatedDps() * 1.7 + 70 + stagePlan.defenseNo * 25);
+    var hpSprite = textSprite("HP " + hp, { fontSize: 62, color: "#ffd94d", scale: 0.6 });
+    hpSprite.position.set(0, 2.75, z);
+    scene.add(hpSprite);
+    barricades.push({
+      obj: obj, wallGroup: obj.getObjectByName("wallGroup"), hpSprite: hpSprite,
+      x: 0, z: z, hp: hp, maxHp: hp, broken: false, hpShown: hp,
+      kind: "defMoving", halfW: 1.65, amp: 1.55, phase: phase, moveSpeed: speed
+    });
+  }
+  function pushDefenseWall(w, dmg, kind) {
+    if (w.broken) return;
+    var impulse = clamp(dmg * 0.16, 0.10, kind === "charge" ? 2.9 : 1.15);
+    w.vz -= impulse;
+    burst(w.x + rand(-0.7, 0.7), 1.25, w.z + 0.25, 0x8ff7ff, 4, 1.9);
+    sfx.barrierHit();
+  }
+  function damageDefenseWall(w, amount) {
+    if (w.broken) return;
+    w.hp -= amount;
+    refreshDefenseWallHp(w);
+    if (w.hp <= 0) {
+      w.broken = true;
+      w.respawnT = 7;
+      w.obj.visible = false;
+      w.hpSprite.visible = false;
+      burst(w.x, 1.2, w.z, 0x8ff7ff, 42, 4.0);
+      spawnRing(w.x, 0.4, w.z, 0x8ff7ff, 2.6, 0.6);
+      addFloater(w.x, 2.9, w.z, "防護壁が壊れた！", "#ff8b96", 27);
+      sfx.shieldBreak();
+      shake = Math.max(shake, 0.22);
+    }
+  }
+  function updateDefenseWalls(dt) {
+    defenseWalls.forEach(function (w) {
+      if (w.broken) {
+        w.respawnT -= dt;
+        if (w.respawnT <= 0 && mode === "playing" && !celebrating) {
+          w.broken = false;
+          w.hp = w.maxHp;
+          w.z = -4.8; w.vz = 0;
+          w.obj.visible = true;
+          w.hpSprite.visible = true;
+          refreshDefenseWallHp(w);
+          burst(w.x, 1.2, w.z, 0x8ff7ff, 30, 3.2);
+          addFloater(w.x, 2.9, w.z, "防護壁復活！", "#bdf3ff", 26);
+          sfx.item();
+        }
+        return;
+      }
+      w.z += w.vz * dt;
+      w.vz -= w.vz * Math.min(1, dt * 3.1);
+      if (w.z < -11.5) { w.z = -11.5; w.vz = Math.max(0, w.vz); }
+      if (w.z > -2.7) { w.z = -2.7; w.vz = Math.min(0, w.vz); }
+      if (w.shoveCd > 0) w.shoveCd -= dt;
+      /* 奥へ押すと、壁の前のゾンビも一緒に押し戻す */
+      if (w.vz < -0.55) {
+        zombies.forEach(function (z) {
+          if (z.dead || z === boss || z.kind === "bonus") return;
+          if (Math.abs(z.x - w.x) < 1.05 && z.z > w.z - 0.9 && z.z < w.z + 0.45) {
+            z.z = w.z - 0.9;
+            if (w.shoveCd <= 0) {
+              w.shoveCd = 0.45;
+              damageZombie(z, 2 + Math.floor(atkLv / 2), z.x, z.z, { kind: "wall" });
+              burst(z.x, 1.0, z.z, 0x8ff7ff, 10, 2.6);
+            }
+          }
+        });
+      }
+      w.obj.position.set(w.x, 0, w.z);
+      w.hpSprite.position.set(w.x, 3.15, w.z);
+      if (w.obj.userData.panelMat) {
+        w.obj.userData.panelMat.opacity = 0.34 + clamp(Math.abs(w.vz) * 0.10, 0, 0.30) + Math.sin(time * 4 + w.id) * 0.035;
+      }
+    });
+  }
+
+  /* ---------- 送り込みステージ ---------- */
+  function spawnSendBlock(x, z, hp, kind) {
+    var obj = kind === "sendBase" ? buildZombieBase() : buildSendBlock();
+    if (kind === "sendBase") obj.scale.set(1.28, 1.28, 1.28);
+    obj.position.set(x, 0, z);
+    scene.add(obj);
+    var hpSprite = textSprite("HP " + hp, { fontSize: 62, color: kind === "sendBase" ? "#ff8b96" : "#ffd94d", scale: 0.62 });
+    hpSprite.position.set(x, kind === "sendBase" ? 5.15 : 2.65, z);
+    scene.add(hpSprite);
+    var entry = {
+      obj: obj, hpSprite: hpSprite, x: x, z: z, hp: hp, maxHp: hp,
+      broken: false, hpShown: hp, kind: kind, halfW: kind === "sendBase" ? 1.32 : 1.12
+    };
+    barricades.push(entry);
+    return entry;
+  }
+  function spawnSend() {
+    var sendNo = stagePlan.sendNo;
+    sendState = { spawnTimer: 0.55, zombieTimer: 1.4, elapsed: 0, gates: [], bases: [] };
+    sendDecor = new THREE.Group();
+    scene.add(sendDecor);
+    /* ×壁：1段目は左右で倍率が違い、2段目は中央寄り */
+    var mults = shuffle([3, 2]);
+    [-1.32, 1.32].forEach(function (x, i) {
+      var gateObj = buildSendGate(mults[i]);
+      gateObj.position.set(x, 0, -6.5);
+      sendDecor.add(gateObj);
+      sendState.gates.push({ id: i, x: x, z: -6.5, mult: mults[i], halfW: 1.34 });
+    });
+    var midMult = sendNo >= 2 ? 3 : 2;
+    var midX = rand(-0.75, 0.75);
+    var midObj = buildSendGate(midMult);
+    midObj.position.set(midX, 0, -14.5);
+    midObj.scale.set(1.18, 1, 1);
+    sendDecor.add(midObj);
+    sendState.gates.push({ id: 2, x: midX, z: -14.5, mult: midMult, halfW: 1.38 });
+    sendDecor.add(buildWarpPipe());
+    [[-1.72, 0x2b7fb8], [1.72, 0xa83246]].forEach(function (cfg) {
+      var ribbon = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 25),
+        new THREE.MeshBasicMaterial({ color: cfg[1], transparent: true, opacity: 0.14, depthWrite: false }));
+      ribbon.rotation.x = -Math.PI / 2;
+      ribbon.position.set(cfg[0], 0.018, -15);
+      ribbon.renderOrder = 1;
+      sendDecor.add(ribbon);
+    });
+    var blockHp = Math.round(72 + sendNo * 34 + atkLv * 8);
+    spawnSendBlock(-1.55, -11.5, blockHp, "sendBlock");
+    spawnSendBlock(1.55, -17.5, Math.round(blockHp * 1.25), "sendBlock");
+    var baseHp = Math.round(340 + sendNo * 115 + atkLv * 26 + Math.min(count, 60) * 1.4);
+    sendState.bases.push(spawnSendBlock(-1.8, -23.5, baseHp, "sendBase"));
+    sendState.bases.push(spawnSendBlock(1.8, -23.5, baseHp, "sendBase"));
+    scene.fog.near = Math.max(scene.fog.near, 18);
+    scene.fog.far = Math.max(scene.fog.far, 60);
+    document.getElementById("bossName").textContent = "ゾンビ砦 ×2";
+    document.getElementById("bossBarWrap").classList.add("show");
+    elBossFill.style.width = "100%";
+    for (var i = 0; i < 4; i++) {
+      var laneX = i % 2 ? 1.8 : -1.8;
+      var zz = spawnZombie(i === 3 ? "fast" : "normal", laneX + rand(-0.4, 0.4), -20.5 - i * 1.4, zombieHpScale(2));
+      zz.laneX = laneX;
+      zz.laneUntilZ = -6;
+    }
+  }
+  function sendCatDamage() {
+    return 1 + Math.floor(atkLv / 2) + Math.floor(count / 40);
+  }
+  function spawnSentCat(x, z, vx, gateMask) {
+    if (sentCats.length >= 260 || count <= 0) return null;
+    var cat = {
+      x: clamp(x, -3.05, 3.05), z: z, vx: vx || 0,
+      speed: weaponKind === "laser" ? 10.6 : weaponKind === "missile" ? 7.6 : weaponKind === "charge" ? 9.4 : 8.4,
+      hp: weaponKind === "laser" ? 3 : 1,
+      kind: weaponKind, phase: rand(0, Math.PI * 2),
+      gateMask: gateMask || 0, pipeUsed: false, hitSet: {}
+    };
+    sentCats.push(cat);
+    return cat;
+  }
+  function updateSendBaseProgress() {
+    if (!sendState) return 0;
+    var hp = 0, max = 0;
+    sendState.bases.forEach(function (b) {
+      max += b.maxHp;
+      if (!b.broken) hp += Math.max(0, b.hp);
+    });
+    var pct = max > 0 ? clamp(hp / max * 100, 0, 100) : 0;
+    elBossFill.style.width = pct + "%";
+    return 100 - pct;
+  }
+  function winSend() {
+    if (celebrating || mode !== "playing") return;
+    celebrating = true;
+    endTimer = 2.7;
+    document.getElementById("bossBarWrap").classList.remove("show");
+    showBanner("ゾンビ砦 陥落！", "ねこAの大行進でステージクリア！", "#ffd94d", true);
+    flashScreen("#fff6d8", 0.45);
+    shake = Math.max(shake, 0.5);
+    sfx.fanfare();
+    cats.forEach(function (ct) { ct.pop = 1; });
+    zombies.forEach(function (z) {
+      if (!z.dead) { z.dead = true; z.deathT = 0.25; burst(z.x, 1.0, z.z, 0x8df0b3, 16, 2.8); }
+    });
+    [-1.8, 1.8].forEach(function (x) {
+      burst(x, 1.8, -23.5, 0xffd94d, 55, 5.2);
+      spawnRing(x, 0.4, -23.5, 0xffd94d, 4.2, 0.9);
+    });
+  }
+  function moveSentCats(dt, active) {
+    for (var i = sentCats.length - 1; i >= 0; i--) {
+      var cat = sentCats[i];
+      var prevZ = cat.z;
+      cat.z -= cat.speed * dt;
+      cat.x += cat.vx * dt;
+      cat.vx -= cat.vx * Math.min(1, dt * 2.2);
+      if (cat.x < -3.05) { cat.x = -3.05; cat.vx = Math.abs(cat.vx) * 0.5; }
+      if (cat.x > 3.05) { cat.x = 3.05; cat.vx = -Math.abs(cat.vx) * 0.5; }
+      var dead = false;
+      if (active && sendState) {
+        /* ×壁を通ると増える（増えた分も同じ壁では増えない） */
+        for (var gi = 0; gi < sendState.gates.length; gi++) {
+          var gate = sendState.gates[gi];
+          var bit = 1 << gate.id;
+          if (!(cat.gateMask & bit) && prevZ > gate.z && cat.z <= gate.z && Math.abs(cat.x - gate.x) < gate.halfW) {
+            cat.gateMask |= bit;
+            for (var ci = 0; ci < gate.mult - 1; ci++) {
+              var clone = spawnSentCat(cat.x + (ci - (gate.mult - 2) / 2) * 0.42, cat.z - rand(0, 0.35), (ci - (gate.mult - 2) / 2) * 1.15, cat.gateMask);
+              if (clone) { clone.pipeUsed = cat.pipeUsed; clone.kind = cat.kind; clone.hp = cat.hp; }
+            }
+            burst(cat.x, 1.0, gate.z, 0x7dd8ff, 7, 2.0);
+            sfx.bonus();
+          }
+        }
+        /* ワープ土管：右の入口から左奥へ */
+        if (!cat.pipeUsed) {
+          var pdx = cat.x - 2.5, pdz = cat.z + 10.5;
+          if (pdx * pdx + pdz * pdz < 0.42) {
+            cat.pipeUsed = true;
+            burst(cat.x, 0.85, cat.z, 0x8fe86b, 10, 2.2);
+            cat.x = -2.5 + rand(-0.25, 0.25);
+            cat.z = -18.6;
+            cat.vx = rand(-0.4, 0.4);
+            burst(cat.x, 0.85, cat.z, 0x8fe86b, 10, 2.2);
+          }
+        }
+        /* ゾンビとぶつかる */
+        for (var zi = 0; zi < zombies.length; zi++) {
+          var z = zombies[zi];
+          if (z.dead || z.kind === "bonus" || cat.hitSet[z.entry.obj.uuid]) continue;
+          var dx = cat.x - z.x, dz = cat.z - z.z;
+          var rr = z.r + 0.34;
+          if (dx * dx + dz * dz < rr * rr) {
+            cat.hitSet[z.entry.obj.uuid] = true;
+            var dmg = sendCatDamage() * (cat.kind === "missile" ? 2 : cat.kind === "laser" ? 2 : 1);
+            damageZombie(z, dmg, cat.x, cat.z, { kind: cat.kind === "frost" ? "frost" : cat.kind, splash: cat.kind === "missile" ? 1.1 : 0 });
+            if (cat.kind === "missile") {
+              explodeBullet({ kind: "missile", dmg: dmg, splash: 1.1, hitSet: cat.hitSet }, z.x, z.z);
+            }
+            burst(cat.x, 0.8, cat.z, 0xf6edd8, 8, 2.2);
+            cat.hp--;
+            if (cat.hp <= 0) dead = true;
+            break;
+          }
+        }
+        /* 赤ブロック／ゾンビ砦を叩く */
+        if (!dead) {
+          for (var bi = 0; bi < barricades.length; bi++) {
+            var b = barricades[bi];
+            if (b.broken || (b.kind !== "sendBlock" && b.kind !== "sendBase")) continue;
+            if (Math.abs(cat.x - b.x) < b.halfW + 0.22 && cat.z <= b.z + 0.85 && cat.z > b.z - 0.55) {
+              damageBarricade(b, sendCatDamage() * (cat.kind === "missile" ? 2 : 1));
+              burst(cat.x, 0.8, cat.z, 0xf6edd8, 8, 2.2);
+              dead = true;
+              break;
+            }
+          }
+        }
+      }
+      if (dead || cat.z < -26.5) sentCats.splice(i, 1);
+    }
+  }
+  function updateSend(dt) {
+    if (!sendState) return;
+    if (celebrating) { moveSentCats(dt, false); return; }
+    if (mode !== "playing") return;
+    sendState.elapsed += dt;
+    /* 自動で送り出す。タメ砲のときは細く流して、離した瞬間に一斉送り込み */
+    sendState.spawnTimer -= dt;
+    if (sendState.spawnTimer <= 0 && !charging) {
+      var interval = weaponKind === "charge" ? 0.45
+        : Math.max(0.11, 0.19 - rateLv * 0.015 - Math.min(count, 60) * 0.001);
+      if (coffeeT > 0) interval *= 0.55;
+      if (poisonT > 0) interval *= 1.7;
+      sendState.spawnTimer = interval;
+      var batch = weaponKind === "charge" ? 1 : Math.min(4, 1 + Math.floor(count / 30) + spreadLv);
+      for (var i = 0; i < batch; i++) {
+        spawnSentCat(playerX + (i - (batch - 1) / 2) * 0.34 + rand(-0.06, 0.06), -0.9, rand(-0.25, 0.25));
+      }
+      cats.forEach(function (ct) { if (ct.pop <= 0) ct.pop = 0.55; });
+    }
+    /* ゾンビ砦から次々と出てくる */
+    sendState.zombieTimer -= dt;
+    if (sendState.zombieTimer <= 0) {
+      sendState.zombieTimer = Math.max(1.15, 2.7 - stagePlan.sendNo * 0.25 - sendState.elapsed * 0.008);
+      var aliveZ = zombies.filter(function (z) { return !z.dead; }).length;
+      sendState.bases.forEach(function (base) {
+        if (base.broken || aliveZ >= 34) return;
+        aliveZ++;
+        var r = Math.random();
+        var kind = r < 0.16 ? "fast" : r < 0.24 ? "shield" : r < 0.30 && stagePlan.sendNo >= 2 ? "brute" : r < 0.38 ? "poison" : "normal";
+        var zz = spawnZombie(kind, base.x + rand(-0.45, 0.45), base.z + 1.7, zombieHpScale(2 + sendState.elapsed * 0.012));
+        zz.laneX = base.x;
+        zz.laneUntilZ = -6;
+        burst(base.x, 1.0, base.z + 1.2, 0xc39bff, 8, 1.8);
+      });
+    }
+    moveSentCats(dt, true);
   }
 
   /* ================= items / damage to horde ================= */
@@ -9046,6 +9684,15 @@ three/build/three.module.js:
 
   function damageZombie(z, dmg, hx, hz, opts) {
     if (z.dead) return;
+    if (z === boss && z.introT > 0) {
+      /* 登場演出中は無敵。弾が当たっても跳ね返るだけ */
+      if (z.guardT <= 0) {
+        z.guardT = 0.9;
+        addFloater(z.x, 4.6, z.z, "登場中！", "#ff8b96", 24);
+      }
+      burst(hx, 1.6, hz, 0xff8b96, 5, 1.8);
+      return;
+    }
     opts = opts || {};
     if (z.kind === "shield" && !z.shieldBroken) {
       if (opts.kind === "charge" || opts.kind === "missile" || opts.kind === "laser" || opts.kind === "bomb" || (opts.splash > 0 && opts.kind !== "frost")) {
@@ -9155,12 +9802,25 @@ three/build/three.module.js:
       sfx.crash();
       burst(b.x, 0.9, b.z, 0xc9a06a, 34, 3.6);
       addFloater(b.x, 2.4, b.z,
-        b.kind === "moving" ? "動く壁を破壊！" : (b.kind === "lock" ? "ロック破壊！" : "突破！"),
+        b.kind === "moving" || b.kind === "defMoving" ? "動く壁を破壊！"
+          : b.kind === "lock" ? "ロック破壊！"
+          : b.kind === "sendBase" ? "ゾンビ砦を破壊！"
+          : b.kind === "sendBlock" ? "ブロック破壊！" : "突破！",
         "#ffd94d", 28);
       scene.remove(b.obj);
       scene.remove(b.hpSprite);
+      if (b.kind === "sendBase" && sendMode) {
+        shake = Math.max(shake, 0.4);
+        burst(b.x, 1.8, b.z, 0xff9a3d, 60, 5.0);
+        spawnRing(b.x, 0.4, b.z, 0xffd94d, 4.0, 0.85);
+        updateSendBaseProgress();
+        var left = sendState.bases.filter(function (bb) { return !bb.broken; }).length;
+        if (left <= 0) winSend();
+        else addFloater(0, 3.8, -8, "あと1つの砦！", "#ffd94d", 30);
+      }
     } else {
       sfx.hit();
+      if (b.kind === "sendBase" && sendMode) updateSendBaseProgress();
     }
   }
 
@@ -9248,6 +9908,13 @@ three/build/three.module.js:
         damageBarricade(bb, Math.round(bl.dmg * 0.8));
       }
     });
+    if (defenseMode) {
+      defenseWalls.forEach(function (w) {
+        if (!w.broken && Math.abs(w.x - cx) < 1.0 + bl.splash && Math.abs(w.z - cz) < 1.6) {
+          pushDefenseWall(w, bl.dmg, bl.kind);
+        }
+      });
+    }
     superItems.forEach(function (si) {
       if (si.opened || bl.hitSet["super" + si.id]) return;
       if (Math.abs(si.x - cx) < 1.3 + bl.splash && Math.abs(si.z - cz) < 1.6) {
@@ -9363,7 +10030,7 @@ three/build/three.module.js:
     }
 
     /* カーブの遠心力：曲がる道では外側へ流れるので、ドラッグで戻す */
-    if (mode === "playing" && !bossMode && !celebrating && !defenseMode) {
+    if (mode === "playing" && !bossMode && !celebrating && !defenseMode && !sendMode) {
       var drift = clamp(-roadCurvatureAt(scrollDist) * runSpeed() * runSpeed() * 0.85, -1.25, 1.25);
       if (forkNear) drift *= 0.35;
       else if (inNarrow) drift *= 0.5;
@@ -9429,12 +10096,14 @@ three/build/three.module.js:
     }
     updateChargeUI();
 
-    var spd = (bossMode || celebrating || defenseMode) ? 0 : runSpeed();
-    if (!bossMode && !celebrating && !defenseMode && mode === "playing") {
+    var spd = (bossMode || celebrating || defenseMode || sendMode) ? 0 : runSpeed();
+    if (!bossMode && !celebrating && !defenseMode && !sendMode && mode === "playing") {
       distance += spd * dt;
       events.forEach(function (ev) {
         if (ev.done || distance < ev.at) return;
         ev.done = true;
+        /* ボス接近中は新しい壁・敵を出さない（盤面を空にしてから登場させる） */
+        if (bossPending && ev.type !== "boss") return;
         if (ev.type === "gate") gates.push(makeGatePair());
         else if (ev.type === "zombies") spawnWave();
         else if (ev.type === "item") spawnItem();
@@ -9449,14 +10118,20 @@ three/build/three.module.js:
           if (islands.length) { ev.done = false; ev.at = distance + 18; }
           else spawnScenery();
         }
-        else if (ev.type === "boss") spawnBoss();
+        else if (ev.type === "bossWarn") warnBossApproach();
+        else if (ev.type === "boss") startBossIntro();
       });
+      if (bossPending) {
+        bossPendingT += dt;
+        /* 壁・近くのアイテムを通り過ぎたら登場。万一詰まっても7秒で強制登場 */
+        if ((bossPendingT >= 1.1 && !bossFieldBlocked()) || bossPendingT > 7) spawnBoss();
+      }
     }
     if (defenseMode && defenseState && mode === "playing" && !celebrating) {
       if (defenseState.phase === "item") {
         defenseState.waveTimer -= dt;
         if (defenseState.waveTimer <= 0) {
-          defenseState.waveTimer = Math.max(2.8, 4.4 - stage * 0.12 - defenseState.waves * 0.08);
+          defenseState.waveTimer = Math.max(2.8, 4.4 - stage * 0.12 - defenseState.waves * 0.08) + (stage === 2 ? 0.9 : 0);
           spawnDefenseWave();
         }
       } else if (defenseState.phase === "bossWait") {
@@ -9468,9 +10143,13 @@ three/build/three.module.js:
         }
       }
     }
-    scrollDist += (celebrating || defenseMode ? 0 : (bossMode ? 2.2 : spd)) * dt;
+    if (defenseMode && mode === "playing") updateDefenseWalls(dt);
+    if (sendMode) updateSend(dt);
+    scrollDist += (celebrating || defenseMode || sendMode ? 0 : (bossMode ? 2.2 : spd)) * dt;
     var progressPct;
-    if (defenseMode && defenseState && defenseState.phase === "item" && superItems.length && !superItems[0].opened) {
+    if (sendMode && sendState) {
+      progressPct = updateSendBaseProgress();
+    } else if (defenseMode && defenseState && defenseState.phase === "item" && superItems.length && !superItems[0].opened) {
       progressPct = (1 - clamp(superItems[0].hp / superItems[0].maxHp, 0, 1)) * 100;
     } else {
       progressPct = clamp(distance / totalDist * 100, 0, 100);
@@ -9567,12 +10246,12 @@ three/build/three.module.js:
       var b = barricades[bi3];
       if (b.broken) { barricades.splice(bi3, 1); continue; }
       b.z += spd * dt;
-      if (b.kind === "moving") {
+      if (b.kind === "moving" || b.kind === "defMoving") {
         b.x = Math.sin(time * b.moveSpeed + b.phase) * b.amp;
         if (b.wallGroup) b.wallGroup.position.x = b.x;
         b.hpSprite.position.x = b.x;
       }
-      b.obj.position.x = (b.kind === "moving" ? 0 : b.x) + bendX(b.z);
+      b.obj.position.x = (b.kind === "moving" || b.kind === "defMoving" ? 0 : b.x) + bendX(b.z);
       b.obj.position.z = b.z;
       b.obj.rotation.y = -roadYawAt(b.z);
       b.hpSprite.position.x = b.x + bendX(b.z);
@@ -9686,8 +10365,8 @@ three/build/three.module.js:
     }
     /* トンネルの中は霧が濃くなる */
     if (stagePlan) {
-      var fogNearT = tunnelActive ? 6 : stagePlan.theme.fogNear;
-      var fogFarT = tunnelActive ? 34 : stagePlan.theme.fogFar;
+      var fogNearT = tunnelActive ? 6 : (sendMode ? Math.max(stagePlan.theme.fogNear, 20) : stagePlan.theme.fogNear);
+      var fogFarT = tunnelActive ? 34 : (sendMode ? Math.max(stagePlan.theme.fogFar, 64) : stagePlan.theme.fogFar);
       var fogK = Math.min(1, dt * 2.4);
       scene.fog.near += (fogNearT - scene.fog.near) * fogK;
       scene.fog.far += (fogFarT - scene.fog.far) * fogK;
@@ -9766,7 +10445,7 @@ three/build/three.module.js:
 
     /* shooting：武器ごとに撃ち方が変わる */
     shootTimer -= dt;
-    if (shootTimer <= 0 && count > 0 && mode === "playing" && !celebrating && !charging) {
+    if (shootTimer <= 0 && count > 0 && mode === "playing" && !celebrating && !charging && !sendMode) {
       var dmg = atkLv + Math.floor(count / 24);
       var s = catScale();
       if (weaponKind === "laser") {
@@ -9862,12 +10541,27 @@ three/build/three.module.js:
         }
         if (Math.random() < 0.7) burst(bl.x, bl.y, bl.z + 0.35, 0xffc98a, 1, 0.55);
       }
+      var prevBlZ = bl.z;
       bl.x += bl.vx * dt;
       bl.z += bl.vz * dt;
       var consumed = false;
+      /* 防衛の防護壁：撃つと奥へ押せる。タメ砲／レーザーは押しつつ貫く */
+      if (defenseMode) {
+        for (var wi = 0; wi < defenseWalls.length; wi++) {
+          var pw = defenseWalls[wi];
+          if (pw.broken || bl.hitSet["wall" + pw.id]) continue;
+          if (prevBlZ > pw.z && bl.z <= pw.z + 0.15 && Math.abs(bl.x - pw.x) < 1.0) {
+            bl.hitSet["wall" + pw.id] = true;
+            pushDefenseWall(pw, bl.dmg, bl.kind);
+            if (bl.splash > 0) explodeBullet(bl, pw.x, pw.z);
+            if (bl.kind !== "charge" && bl.kind !== "laser") consumed = true;
+            break;
+          }
+        }
+      }
       for (var zi = 0; zi < zombies.length; zi++) {
         var z = zombies[zi];
-        if (z.dead || z.z < SPAWN_Z - 8) continue;
+        if (consumed || z.dead || z.z < SPAWN_Z - 8) continue;
         if (bl.hitSet[zombies[zi].entry.obj.uuid]) continue;
         var dx = bl.x - z.x, dz = bl.z - z.z;
         var hitR = z.r + (bl.kind === "charge" ? 0.42 : 0.12);
@@ -9905,7 +10599,7 @@ three/build/three.module.js:
         for (var bj = 0; bj < barricades.length; bj++) {
           var bb = barricades[bj];
           if (bb.broken || bb.open) continue;
-          if (Math.abs(bl.x - bb.x) < (bb.halfW || 1.2) && Math.abs(bl.z - bb.z) < 0.5) {
+          if (Math.abs(bl.x - bb.x) < (bb.halfW || 1.2) && (Math.abs(bl.z - bb.z) < 0.5 || (prevBlZ > bb.z && bl.z <= bb.z))) {
             damageBarricade(bb, bl.dmg);
             if (bl.splash > 0) explodeBullet(bl, bb.x, bb.z);
             consumed = true;
@@ -9988,11 +10682,13 @@ three/build/three.module.js:
           }
         }
       }
-      var moveZ = (defenseMode && defenseState && defenseState.phase === "item")
-        ? zz.ownSpeed * 3.8 * slowFactor * freezeFactor
-        : (bossMode || defenseMode)
-          ? zz.ownSpeed * 2.7 * slowFactor * freezeFactor
-          : (spd + zz.ownSpeed * slowFactor * freezeFactor * (tunnelActive ? 1.3 : 1));
+      var moveZ = sendMode
+        ? zz.ownSpeed * 3.4 * slowFactor * freezeFactor
+        : (defenseMode && defenseState && defenseState.phase === "item")
+          ? zz.ownSpeed * 3.8 * slowFactor * freezeFactor
+          : (bossMode || defenseMode)
+            ? zz.ownSpeed * 2.7 * slowFactor * freezeFactor
+            : (spd + zz.ownSpeed * slowFactor * freezeFactor * (tunnelActive ? 1.3 : 1));
       /* 毒吐き：射程で止まって毒弾を吐く（ラン中は数発で進み始める） */
       var spitterHold = false;
       if (zz.kind === "spitter") {
@@ -10006,6 +10702,33 @@ three/build/three.module.js:
             zz.spitTimer = defenseMode ? 2.5 : 2.1;
             zz.spitCount++;
             spawnEnemyShot(zz);
+          }
+        }
+      }
+      /* 防衛の壁に阻まれる：防護壁は押して壊そうとし、動く壁は回り込む */
+      if (defenseMode && zz.kind !== "bonus" && !spitterHold) {
+        for (var dwi = 0; dwi < defenseWalls.length; dwi++) {
+          var dw = defenseWalls[dwi];
+          if (!dw.broken && Math.abs(zz.x - dw.x) < 1.02 && zz.z < dw.z - 0.40 && zz.z + moveZ * dt > dw.z - 0.78) {
+            zz.z = dw.z - 0.78;
+            moveZ = 0;
+            dw.vz += dt * (0.55 + zz.bite * 0.38);
+            damageDefenseWall(dw, dt * (2.4 + zz.bite * 1.7));
+            if (Math.random() < 0.25) burst(zz.x, 1.0, dw.z - 0.3, 0x8ff7ff, 2, 1.6);
+            break;
+          }
+        }
+        if (moveZ > 0) {
+          for (var mwi = 0; mwi < barricades.length; mwi++) {
+            var mw = barricades[mwi];
+            if (mw.kind === "defMoving" && !mw.broken &&
+                Math.abs(zz.x - mw.x) < mw.halfW + 0.30 && zz.z < mw.z - 0.35 && zz.z + moveZ * dt > mw.z - 0.72) {
+              zz.z = mw.z - 0.72;
+              moveZ = 0;
+              var slideDir = zz.x >= mw.x ? 1 : -1;
+              zz.x = clamp(zz.x + slideDir * 1.25 * dt, -ROAD_HALF + 0.35, ROAD_HALF - 0.35);
+              break;
+            }
           }
         }
       }
@@ -10063,7 +10786,23 @@ three/build/three.module.js:
         es.mesh.visible = false;
         burst(es.x1, 0.8, es.z1, es.kind === "rock" ? 0xc9b8a0 : 0x9cc24f, 18, 2.6);
         if (es.kind === "rock") shake = Math.max(shake, 0.16);
-        if (Math.abs(es.x1 - playerX) < hordeHalfWidth() * 0.78 + 0.28 && mode === "playing" && !celebrating) {
+        var wallBlocked = false;
+        if (defenseMode) {
+          for (var ewi = 0; ewi < defenseWalls.length; ewi++) {
+            var ew = defenseWalls[ewi];
+            if (!ew.broken && ew.z > -9 && Math.abs(es.x1 - ew.x) < 1.05) {
+              wallBlocked = true;
+              damageDefenseWall(ew, 9);
+              burst(ew.x, 1.3, ew.z, 0x8ff7ff, 16, 2.8);
+              addFloater(ew.x, 2.7, ew.z, "防護壁が防いだ！", "#bdf3ff", 24);
+              sfx.barrierHit();
+              break;
+            }
+          }
+        }
+        if (wallBlocked) {
+          /* 壁で受け止めた */
+        } else if (Math.abs(es.x1 - playerX) < hordeHalfWidth() * 0.78 + 0.28 && mode === "playing" && !celebrating) {
           if (es.kind === "poison" && barrierHits <= 0) {
             poisonT = 5;
             addFloater(playerX, 3.2, -0.5, "毒弾が当たった！", "#7ddb4f", 27);
@@ -10160,6 +10899,36 @@ three/build/three.module.js:
   function updateBoss(z, dt) {
     var slowFactor = (slowT > 0 ? 0.5 : 1) * (z.freezeT > 0 ? 0.55 : 1);
     if (z.freezeT > 0) z.freezeT = Math.max(0, z.freezeT - dt);
+    if (z.guardT > 0) z.guardT -= dt;
+    if (z.introT > 0) {
+      /* 登場演出：落下（1.7→1.05）→着地の衝撃→咆哮しながら迫る（1.05→0） */
+      var prevIntro = z.introT;
+      z.introT = Math.max(0, z.introT - dt);
+      if (prevIntro > 1.05 && z.introT <= 1.05 && !z.introLanded) {
+        z.introLanded = true;
+        shake = Math.max(shake, 0.55);
+        sfx.crash();
+        sfx.die();
+        flashScreen("#fff6d8", 0.28);
+        spawnRing(z.x, 0.4, z.z, 0xff9a3d, 4.8, 0.9);
+        spawnRing(z.x, 0.4, z.z, 0xff5d6c, 3.2, 0.7);
+        burst(z.x, 0.7, z.z, 0xc9a06a, 60, 4.8);
+        burst(z.x, 1.6, z.z, 0xff8b96, 36, 3.6);
+        cats.forEach(function (ct) { ct.pop = 1; });
+      }
+      if (z.introT <= 1.05) {
+        z.z = lerp(-13.5, -16.5, clamp(z.introT / 1.05, 0, 1));
+        if (Math.random() < 0.5) burst(z.x + rand(-1.6, 1.6), rand(0.3, 2.6), z.z + rand(-0.5, 0.5), 0xff8b96, 2, 1.6);
+      }
+      if (z.introT <= 0) {
+        z.entered = true;
+        z.z = -13.5;
+        z.entry.obj.scale.set(z.scaleVal, z.scaleVal, z.scaleVal);
+        addFloater(z.x, 5.0, z.z, "来るぞ！", "#ff8b96", 28);
+      }
+      elBossFill.style.width = clamp(z.hp / z.maxHp * 100, 0, 100) + "%";
+      return;
+    }
     if (!z.entered) {
       z.z += 7.5 * dt;
       if (z.z >= -13.5) { z.z = -13.5; z.entered = true; }
@@ -10191,7 +10960,6 @@ three/build/three.module.js:
     z.x += clamp(playerX - z.x, -1, 1) * bossMove * slowFactor * dt + Math.sin(time * 0.9) * 0.7 * dt;
     z.x = clamp(z.x, -2.2, 2.2);
     elBossFill.style.width = clamp(z.hp / z.maxHp * 100, 0, 100) + "%";
-    if (z.guardT > 0) z.guardT -= dt;
     /* 毒吐きボスは毒弾、回復ボスは子分回復 */
     if (bossKind === "spitter") {
       z.spitTimer -= dt * slowFactor;
@@ -10287,7 +11055,7 @@ three/build/three.module.js:
   /* ================= animation / render sync ================= */
   function syncScene(dt) {
     var running = (mode === "playing" || mode === "turning");
-    var stationary = (bossMode || defenseMode) && !celebrating;
+    var stationary = (bossMode || defenseMode || sendMode) && !celebrating;
     var animRunning = running && !stationary && !celebrating;
     var speedFactor = coffeeT > 0 ? 1.45 : 1;
     var runPhase = time * (animRunning ? 11 * speedFactor : (stationary ? 3.4 : 2.2));
@@ -10379,6 +11147,19 @@ three/build/three.module.js:
       }
       overflowCats.instanceMatrix.needsUpdate = true;
     }
+    /* 送り込まれたねこAたち */
+    sentCatMesh.count = sentCats.length;
+    for (var sci2 = 0; sci2 < sentCats.length; sci2++) {
+      var scat = sentCats[sci2];
+      var sbob = Math.abs(Math.sin(time * 11 + scat.phase)) * 0.09;
+      sentDummy.position.set(scat.x, sbob, scat.z);
+      sentDummy.rotation.set(0.08, Math.PI + Math.sin(time * 5.5 + scat.phase) * 0.08, 0);
+      var sScale = scat.kind === "missile" ? 0.46 : 0.41;
+      sentDummy.scale.set(sScale, sScale, sScale);
+      sentDummy.updateMatrix();
+      sentCatMesh.setMatrixAt(sci2, sentDummy.matrix);
+    }
+    if (sentCats.length) sentCatMesh.instanceMatrix.needsUpdate = true;
     countSprite.visible = count > 0 && mode !== "lost";
     countSprite.position.set(playerX, 2.15 * s * CENTER_SCALE + 0.78, -0.35);
     hordeShadow.visible = count > 0 && mode !== "lost";
@@ -10431,13 +11212,23 @@ three/build/three.module.js:
         lungeZ = z.lunge * 3.2;
         raise = z.swipePhase === 1 ? Math.sin(time * 34) * 0.05 : 0;
       }
-      obj.position.set(z.x + bendX(z.z), Math.abs(Math.sin(z.wob)) * 0.06, z.z + lungeZ);
+      var dropY = 0;
+      if (z === boss && z.introT > 1.05) {
+        var dk = (z.introT - 1.05) / 0.65;
+        dropY = 9 * dk * dk; /* 空から落ちてくる */
+      }
+      if (z === boss && !z.dead && z.introT > 0 && z.introT <= 1.05) {
+        var roarScale = z.scaleVal * (1 + Math.sin((1.05 - z.introT) * 9) * 0.045);
+        obj.scale.set(roarScale, roarScale, roarScale);
+      }
+      obj.position.set(z.x + bendX(z.z), Math.abs(Math.sin(z.wob)) * 0.06 + dropY, z.z + lungeZ);
       obj.rotation.y = Math.sin(z.wob * 0.6) * 0.10 - roadYawAt(z.z);
       obj.rotation.z = Math.sin(z.wob) * 0.055 + raise;
       var p = z.entry.parts;
       var shamble = Math.sin(z.wob);
-      if (p.armL) p.armL.rotation.x = -1.25 + shamble * 0.22 + (z === boss && z.swipePhase === 1 ? -0.55 : 0);
-      if (p.armR) p.armR.rotation.x = -1.25 - shamble * 0.22 + (z === boss && z.swipePhase === 1 ? -0.55 : 0);
+      var bossRoar = (z === boss && z.introT > 0 && z.introT <= 1.05) ? -0.85 : 0;
+      if (p.armL) p.armL.rotation.x = -1.25 + shamble * 0.22 + (z === boss && z.swipePhase === 1 ? -0.55 : 0) + bossRoar;
+      if (p.armR) p.armR.rotation.x = -1.25 - shamble * 0.22 + (z === boss && z.swipePhase === 1 ? -0.55 : 0) + bossRoar;
       if (p.legL) p.legL.rotation.x = shamble * 0.5;
       if (p.legR) p.legR.rotation.x = -shamble * 0.5;
       if (p.head) {
@@ -10463,7 +11254,7 @@ three/build/three.module.js:
     fallsTex.offset.y = -(time * 0.85) % 1;
     grassTex.offset.y = (scrollDist / 5.9) % 1;
     var propSpeed = mode === "ready" ? 1.6
-      : (celebrating || defenseMode ? 0 : (bossMode ? 2.2 : (running ? runSpeed() : 0)));
+      : (celebrating || defenseMode || sendMode ? 0 : (bossMode ? 2.2 : (running ? runSpeed() : 0)));
     props.forEach(function (prop) {
       prop.position.z += propSpeed * dt;
       if (prop.position.z > 13) {
@@ -10480,7 +11271,8 @@ three/build/three.module.js:
     var camY = 8.8, camZ = 11.8;
     if (camera.aspect > 0.9) { camY = 7.2; camZ = 12.4; }
     if (mode === "ready") { camY = 4.6; camZ = 9.2; }
-    if (defenseMode) { camY = 8.4; camZ = 12.0; }
+    if (defenseMode) { camY = 8.6; camZ = 12.2; }
+    if (sendMode) { camY = 12.8; camZ = 14.8; }
     if (celebrating) { camY = 6.0; camZ = 9.4; }
     camera.position.x += (camX - camera.position.x) * Math.min(1, dt * 5);
     camera.position.y += (camY - camera.position.y) * Math.min(1, dt * 3);
@@ -10489,7 +11281,7 @@ three/build/three.module.js:
       camera.position.x += rand(-shake, shake) * 0.35;
       camera.position.y += rand(-shake, shake) * 0.28;
     }
-    camera.lookAt(playerX * 0.55 + bendX(-20) * 0.30, mode === "ready" ? 1.15 : 0.55, -8.5);
+    camera.lookAt(playerX * 0.55 + bendX(-20) * 0.30, mode === "ready" ? 1.15 : 0.55, sendMode ? -11.5 : -8.5);
     warm.position.x = playerX * 0.6;
     moonLight.target.position.set(playerX * 0.5, 0, -6);
   }
@@ -10507,8 +11299,10 @@ three/build/three.module.js:
     endOverlay.classList.add("hidden");
     hintTimer = 3.4;
     var dragHint = document.getElementById("dragHint");
-    dragHint.textContent = defenseMode
-      ? "左右の武器を選んで、3レーンを迎え撃て"
+    dragHint.textContent = sendMode
+      ? "ドラッグで狙って、×壁へねこAを送り込め"
+      : defenseMode
+        ? "防護壁を撃って押し、動く壁の隙間を狙え"
       : weaponKind === "charge"
         ? "長押しでタメる → 指をはなして発射！"
         : "← ドラッグで左右にうごく →";
@@ -10606,7 +11400,9 @@ three/build/three.module.js:
     title.textContent = won ? "クリア！" : "全滅…";
     title.style.color = won ? "#ffd94d" : "#ff8b96";
     document.getElementById("endSub").textContent = won
-      ? "でかゾンビを倒した。ねこA、強すぎる。"
+      ? (stagePlan && stagePlan.type === "send"
+          ? "ゾンビ砦を全部壊した。ねこAの大行進、強すぎる。"
+          : "でかゾンビを倒した。ねこA、強すぎる。")
       : "ねこAがいなくなった。壁とアイテムの選び方を変えてみよう。積み重ねた強化はそのまま残る。";
     document.getElementById("statStage").textContent = stage;
     document.getElementById("statCount").textContent = count;
@@ -10614,6 +11410,11 @@ three/build/three.module.js:
     document.getElementById("statAtk").textContent = atkLv;
     /* クリア時は初期強化を1つ選んでから次へ。全滅時は同じ強さで再挑戦 */
     document.getElementById("upgradeBox").classList.toggle("hidden", !won);
+    if (won) {
+      document.getElementById("upgradeSub").textContent =
+        "次は STAGE " + (stage + 1) + "・" + stageTypeName(stage + 1) + "ステージ" +
+        "。選んだ分だけ強い状態で始まり、クリアのたびに積み重なる。";
+    }
     var nextBtn = document.getElementById("nextBtn");
     nextBtn.style.display = won ? "none" : "";
     nextBtn.textContent = "もう一回";
