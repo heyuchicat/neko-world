@@ -316,7 +316,6 @@
         <span class="g-item">防衛：壁を撃って押す（弾は通る）<br>送り込み：×壁で増やす</span>
       </div>
       <button class="bigBtn" id="startBtn">スタート</button>
-      <div><button class="smallBtn hidden" id="restartStageBtnStart">このステージを最初から（強化はそのまま）</button></div>
       <div><button class="smallBtn hidden" id="resetBtnStart">強化をリセットしてステージ1から</button></div>
     </div>
   </div>
@@ -8079,108 +8078,58 @@ three/build/three.module.js:
     return baseLv.count + baseLv.atk + baseLv.rate + baseLv.pierce + baseLv.spread + baseLv.barrier;
   }
 
-  /* ================= ブラウザ保存（つづきから） =================
-     ステージ・初期強化・武器に加えて、プレイ途中の人数・武器レベル・
-     進行度（ランは距離の割合、防衛はフェーズとスーパーアイテムの残り、
-     送り込みは砦とブロックの残り）までこのブラウザに記録する。
-     閉じても・リロードしても、タイトルの「つづきから」で途中から再開できる。
-     クリア直後（強化を選ぶ前）に閉じても、強化選択から再開する。 */
+  /* ================= ブラウザ保存（クリアした所まで） =================
+     ステージの途中経過は保存しない。保存するのはクリア境界の状態だけ：
+     どこまでクリアしたか（次に始まるステージ）・クリアで積んだ初期強化・
+     クリア時点の武器・音の設定。途中で閉じたら、そのステージの最初から。
+     クリア直後（初期強化を選ぶ前）に閉じたら、強化選択から再開する
+     （そのクリア自体は保存済み）。ステージ中で拾った武器や人数・強化は、
+     そのステージをクリアするまで保存されない。 */
   var SAVE_KEY = "neko-vs-zombie-save-v1";
-  var savedRun = null;        /* 途中再開用のスナップショット */
   var pendingUpgrade = false; /* クリア済みで初期強化をまだ選んでいない */
+  var pendingResult = null;   /* クリア直後の結果表示用（人数・撃破数・攻撃Lv） */
+  var committedWeapon = "normal"; /* 最後にクリアした時点の武器（保存されるのはこちら） */
   var bestStage = 1, totalClears = 0;
-  var saveOk = true, saveTimer = 0;
+  var saveOk = true;
   var WEAPON_KINDS = ["normal", "charge", "missile", "laser", "frost"];
   function saveNum(v, fallback, min, max) {
     v = Number(v);
     if (!isFinite(v)) return fallback;
     return clamp(Math.round(v), min, max);
   }
-  function saveRatio(v) {
-    v = Number(v);
-    return isFinite(v) ? clamp(v, 0, 1) : 1;
-  }
   function validWeapon(k) { return WEAPON_KINDS.indexOf(k) >= 0 ? k : "normal"; }
-  function cleanRun(r) {
+  function cleanResult(r) {
     if (!r || typeof r !== "object") return null;
-    var run = {
-      stage: saveNum(r.stage, 1, 1, 9999),
-      count: saveNum(r.count, 0, 0, 250),
+    return {
+      stage: saveNum(r.stage, stage, 1, 9999),
+      count: saveNum(r.count, base.count, 0, 250),
       kills: saveNum(r.kills, 0, 0, 999999),
-      maxCount: saveNum(r.maxCount, 0, 0, 250),
-      atkLv: saveNum(r.atkLv, 1, 1, 9),
-      rateLv: saveNum(r.rateLv, 0, 0, 6),
-      pierceLv: saveNum(r.pierceLv, 0, 0, 3),
-      spreadLv: saveNum(r.spreadLv, 0, 0, 2),
-      barrierHits: saveNum(r.barrierHits, 0, 0, 9),
-      weaponKind: validWeapon(r.weaponKind),
-      playerX: clamp(Number(r.playerX) || 0, -3.2, 3.2),
-      progress: saveRatio(r.progress),
-      coffeeT: clamp(Number(r.coffeeT) || 0, 0, 30),
-      slowT: clamp(Number(r.slowT) || 0, 0, 30),
-      poisonT: clamp(Number(r.poisonT) || 0, 0, 30),
-      defense: null, send: null
+      atkLv: saveNum(r.atkLv, base.atk, 1, 9)
     };
-    if (run.count <= 0) return null;
-    if (r.defense && typeof r.defense === "object") {
-      run.defense = {
-        phase: ["item", "bossWait", "boss"].indexOf(r.defense.phase) >= 0 ? r.defense.phase : "item",
-        waves: saveNum(r.defense.waves, 0, 0, 999),
-        superRatio: saveRatio(r.defense.superRatio)
-      };
-    }
-    if (r.send && typeof r.send === "object") {
-      run.send = {
-        elapsed: clamp(Number(r.send.elapsed) || 0, 0, 3600),
-        baseRatios: Array.isArray(r.send.baseRatios) ? r.send.baseRatios.slice(0, 2).map(saveRatio) : [],
-        blockRatios: Array.isArray(r.send.blockRatios) ? r.send.blockRatios.slice(0, 4).map(saveRatio) : []
-      };
-    }
-    return run;
   }
-  function makeRunSnapshot() {
-    var run = {
-      stage: stage, count: count, kills: kills, maxCount: maxCount,
-      atkLv: atkLv, rateLv: rateLv, pierceLv: pierceLv, spreadLv: spreadLv,
-      barrierHits: barrierHits, weaponKind: weaponKind, playerX: playerX,
-      progress: totalDist > 0 ? clamp(distance / totalDist, 0, 1) : 0,
-      coffeeT: coffeeT, slowT: slowT, poisonT: poisonT,
-      defense: null, send: null
-    };
-    if (defenseMode && defenseState) {
-      run.defense = {
-        phase: defenseState.phase, waves: defenseState.waves,
-        superRatio: superItems.length && superItems[0].maxHp > 0
-          ? clamp(superItems[0].hp / superItems[0].maxHp, 0, 1) : 1
-      };
-    }
-    if (sendMode && sendState) {
-      run.send = {
-        elapsed: sendState.elapsed,
-        baseRatios: sendState.bases.map(function (b) {
-          return b.broken ? 0 : clamp(b.hp / b.maxHp, 0, 1);
-        }),
-        blockRatios: barricades.filter(function (b) { return b.kind === "sendBlock"; })
-          .map(function (b) { return b.broken ? 0 : clamp(b.hp / b.maxHp, 0, 1); })
-      };
-    }
-    return cleanRun(run);
-  }
+  function clearedStage() { return pendingUpgrade ? stage : stage - 1; }
   function saveProgress() {
-    var run = null;
-    if (pendingUpgrade && savedRun) run = savedRun;
-    else if ((mode === "playing" || mode === "turning" || mode === "paused") && count > 0) run = makeRunSnapshot();
-    else if (mode === "ready" && savedRun) run = savedRun;
-    if (run) { run.weaponKind = weaponKind; savedRun = run; }
+    /* ステージ中（クリア前）は何も書かない */
+    if ((mode === "playing" || mode === "turning" || mode === "paused") && !pendingUpgrade) return;
     try {
       window.localStorage.setItem(SAVE_KEY, JSON.stringify({
-        v: 1, stage: stage, base: base, baseLv: baseLv,
-        weaponKind: weaponKind, soundOn: soundOn,
-        bestStage: Math.max(bestStage, stage), totalClears: totalClears,
-        pendingUpgrade: pendingUpgrade, run: run, savedAt: Date.now()
+        v: 2, clearedStage: clearedStage(), stage: stage, base: base, baseLv: baseLv,
+        weaponKind: committedWeapon, soundOn: soundOn,
+        bestStage: bestStage, totalClears: totalClears,
+        pendingUpgrade: pendingUpgrade,
+        result: pendingUpgrade ? pendingResult : null,
+        savedAt: Date.now()
       }));
       saveOk = true;
     } catch (e) { saveOk = false; }
+  }
+  /* クリアした瞬間に呼ぶ：ここが唯一の「進んだ分」の保存地点。
+     演出中（結果画面の前）に閉じても、このクリアと武器は残る。 */
+  function markCleared() {
+    pendingUpgrade = true;
+    pendingResult = { stage: stage, count: count, kills: kills, atkLv: atkLv };
+    committedWeapon = weaponKind;
+    saveProgress();
   }
   function loadProgress() {
     var raw = null;
@@ -8190,9 +8139,6 @@ three/build/three.module.js:
     var data = null;
     try { data = JSON.parse(raw); } catch (e) { return; }
     if (!data || typeof data !== "object") return;
-    stage = saveNum(data.stage, 1, 1, 9999);
-    bestStage = Math.max(stage, saveNum(data.bestStage, stage, 1, 9999));
-    totalClears = saveNum(data.totalClears, 0, 0, 999999);
     if (data.base && typeof data.base === "object") {
       base.count = saveNum(data.base.count, BASE_INIT.count, BASE_INIT.count, 100);
       base.atk = saveNum(data.base.atk, BASE_INIT.atk, BASE_INIT.atk, 9);
@@ -8204,11 +8150,28 @@ three/build/three.module.js:
     if (data.baseLv && typeof data.baseLv === "object") {
       Object.keys(baseLv).forEach(function (k) { baseLv[k] = saveNum(data.baseLv[k], 0, 0, 999); });
     }
-    weaponKind = validWeapon(data.weaponKind);
+    weaponKind = committedWeapon = validWeapon(data.weaponKind);
     if (typeof data.soundOn === "boolean") soundOn = data.soundOn;
-    savedRun = cleanRun(data.run);
-    pendingUpgrade = !!data.pendingUpgrade && !!savedRun && savedRun.stage === stage;
-    if (savedRun && savedRun.stage !== stage) { savedRun = null; pendingUpgrade = false; }
+    totalClears = saveNum(data.totalClears, 0, 0, 999999);
+    /* 旧形式（v1）の途中スナップショット data.run は引き継がない。
+       クリア済み分（ステージ・強化・武器）だけ残し、途中経過は捨てる。
+       ただし強化選択待ちだった場合は、そのクリアの結果だけ拾う。 */
+    pendingUpgrade = !!data.pendingUpgrade;
+    if (pendingUpgrade) {
+      var cleared = saveNum(data.clearedStage, saveNum(data.stage, 1, 1, 9999), 1, 9999);
+      stage = cleared;
+      pendingResult = cleanResult(data.result) || cleanResult(data.run) ||
+        { stage: stage, count: base.count, kills: 0, atkLv: base.atk };
+      pendingResult.stage = stage;
+    } else {
+      pendingResult = null;
+      stage = data.clearedStage != null
+        ? saveNum(data.clearedStage, 0, 0, 9998) + 1
+        : saveNum(data.stage, 1, 1, 9999);
+    }
+    bestStage = Math.max(stage, saveNum(data.bestStage, stage, 1, 9999));
+    /* 旧形式の途中経過がストレージに残らないよう、新形式で書き直す */
+    if (data.v !== 2 || data.run) saveProgress();
   }
   loadProgress();
   var barrierHits = 0, coffeeT = 0, slowT = 0, poisonT = 0;
@@ -8480,74 +8443,12 @@ three/build/three.module.js:
     updateEffectChips();
   }
 
-  /* 保存した途中経過を、作り直したステージへ戻す。
-     ランは進行割合の位置から（通り過ぎたイベントは済んだ扱い）、
-     防衛・送り込みはフェーズと残りHPの割合を引き継ぐ。 */
-  function applyRunSnapshot(run) {
-    if (!run || run.stage !== stage) return false;
-    count = run.count; displayedCount = run.count;
-    kills = run.kills; maxCount = Math.max(run.maxCount, run.count);
-    atkLv = run.atkLv; rateLv = run.rateLv;
-    pierceLv = run.pierceLv; spreadLv = run.spreadLv;
-    barrierHits = run.barrierHits;
-    coffeeT = run.coffeeT; slowT = run.slowT; poisonT = run.poisonT;
-    weaponKind = run.weaponKind;
-    playerX = targetX = run.playerX;
-    if (stagePlan.type === "run") {
-      /* ボス戦の途中でも、ボス直前から再開して取り返せるようにする */
-      distance = Math.min(run.progress * totalDist, Math.max(0, totalDist - 30));
-      scrollDist = distance;
-      events.forEach(function (ev) { if (ev.at <= distance) ev.done = true; });
-    } else if (defenseMode && defenseState && run.defense) {
-      defenseState.waves = run.defense.waves;
-      var si = superItems.length ? superItems[0] : null;
-      if (run.defense.phase === "bossWait" || run.defense.phase === "boss") {
-        if (si && !si.opened) {
-          si.opened = true;
-          disposeSprites(si.obj);
-          scene.remove(si.obj);
-          if (si.hpSprite) { scene.remove(si.hpSprite); si.hpSprite.material.map.dispose(); }
-        }
-        defenseState.phase = "bossWait";
-        defenseState.bossTimer = 1.8;
-        document.getElementById("bossBarWrap").classList.remove("show");
-      } else if (si && !si.opened) {
-        si.hp = Math.max(1, Math.round(si.maxHp * run.defense.superRatio));
-        refreshSuperHp(si);
-      }
-    } else if (sendMode && sendState && run.send) {
-      sendState.elapsed = run.send.elapsed;
-      var restoreHp = function (b, ratio) {
-        if (ratio == null) return;
-        if (ratio <= 0) {
-          b.broken = true; b.hp = 0;
-          scene.remove(b.obj);
-          if (b.hpSprite) scene.remove(b.hpSprite);
-        } else {
-          b.hp = Math.max(1, Math.round(b.maxHp * ratio));
-          refreshBarricadeHp(b);
-        }
-      };
-      sendState.bases.forEach(function (b, i) { restoreHp(b, run.send.baseRatios[i]); });
-      barricades.filter(function (b) { return b.kind === "sendBlock"; })
-        .forEach(function (b, i) { restoreHp(b, run.send.blockRatios[i]); });
-      updateSendBaseProgress();
-    }
-    progressShown = -1;
-    fxCacheKey = "";
-    elProgress.style.width = (stagePlan.type === "run" && totalDist > 0
-      ? clamp(distance / totalDist * 100, 0, 100) : 0) + "%";
-    updateHUD();
-    updateEffectChips();
-    return true;
-  }
-
   /* ================= 武器 ================= */
   function setWeapon(kind, announce) {
     weaponKind = kind;
     charging = false; chargeT = 0; chargePinged = false;
     updateHUD();
-    saveProgress();
+    /* ステージ中の武器交換は保存しない（クリアした時点で保存される） */
     updateChargeUI();
     if (announce) {
       var info = WEAPON_INFO[kind];
@@ -9697,9 +9598,7 @@ three/build/three.module.js:
   function winSend() {
     if (celebrating || mode !== "playing") return;
     celebrating = true;
-    pendingUpgrade = true;
-    savedRun = makeRunSnapshot();
-    saveProgress();
+    markCleared();
     endTimer = 2.7;
     document.getElementById("bossBarWrap").classList.remove("show");
     showBanner("ゾンビ砦 陥落！", "ねこAの大行進でステージクリア！", "#ffd94d", true);
@@ -10050,9 +9949,7 @@ three/build/three.module.js:
       /* ボス撃破：その場で止まって、倒れる姿と大爆発を見せてからリザルトへ。
          （以前は普通の敵と同じ消え方で、少し進み始めた瞬間に結果が出ていた） */
       celebrating = true;
-      pendingUpgrade = true;
-      savedRun = makeRunSnapshot();
-      saveProgress();
+      markCleared();
       bossMode = false;
       endTimer = 2.8;
       shake = Math.max(shake, 0.65);
@@ -11644,20 +11541,16 @@ three/build/three.module.js:
   var startOverlay = document.getElementById("startOverlay");
   var endOverlay = document.getElementById("endOverlay");
 
-  function startGame(resumeRun) {
+  function startGame() {
     runToken++;
     errBox.style.display = "none";
     document.getElementById("pauseOverlay").classList.add("hidden");
     audio();
-    var snap = resumeRun && !pendingUpgrade ? savedRun : null;
-    if (!snap) { savedRun = null; pendingUpgrade = false; }
+    /* 常にステージの最初から。開始自体は保存地点ではない
+       （クリア済み分はクリアした時点で保存済み） */
     resetStage();
-    var resumed = snap ? applyRunSnapshot(snap) : false;
-    if (!resumed) savedRun = null;
     catFacing = 0;
     mode = "turning";
-    saveTimer = 0;
-    saveProgress();
     startOverlay.classList.add("hidden");
     endOverlay.classList.add("hidden");
     hintTimer = 3.4;
@@ -11671,7 +11564,7 @@ three/build/three.module.js:
         : "← ドラッグで左右にうごく →";
     dragHint.classList.add("show");
     updateChargeUI();
-    showBanner("STAGE " + stage, resumed ? "つづきから再開！" : stageIntroText(), "#ffd94d");
+    showBanner("STAGE " + stage, stageIntroText(), "#ffd94d");
   }
   function pauseGame() {
     if (mode !== "playing" && mode !== "turning") return;
@@ -11681,7 +11574,6 @@ three/build/three.module.js:
     updateChargeUI();
     document.getElementById("dragHint").classList.remove("show");
     document.getElementById("pauseOverlay").classList.remove("hidden");
-    saveProgress();
   }
   function resumeGame() {
     if (mode !== "paused") return;
@@ -11693,18 +11585,20 @@ three/build/three.module.js:
   document.getElementById("pauseRestartBtn").addEventListener("click", function () {
     document.getElementById("pauseOverlay").classList.add("hidden");
     mode = "playing";
-    startGame(false);
+    startGame();
   });
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) { saveProgress(); pauseGame(); }
+    if (document.hidden) pauseGame();
   });
+  /* 閉じる直前も、クリア済み分（強化選択待ち等）だけ書き直す。
+     ステージ中は saveProgress 側で弾かれて何も保存されない。 */
   window.addEventListener("pagehide", saveProgress);
   function lose() {
     if (mode !== "playing" && mode !== "turning") return;
     if (endTimer > 0) return;
     mode = "lost";
-    savedRun = null;
     pendingUpgrade = false;
+    pendingResult = null;
     saveProgress();
     burst(playerX, 1.1, 0.6, 0xf6edd8, 42, 3.6);
     shake = 0.45;
@@ -11748,10 +11642,13 @@ three/build/three.module.js:
   function advanceAfterClear() {
     totalClears++;
     pendingUpgrade = false;
-    savedRun = null;
+    pendingResult = null;
+    committedWeapon = weaponKind;
     stage++;
     bestStage = Math.max(bestStage, stage);
-    startGame(false);
+    /* 次ステージ開始前に、クリア済み分として保存する */
+    saveProgress();
+    startGame();
   }
   function chooseUpgrade(u) {
     if (mode !== "won" || base[u.key] >= u.cap) return;
@@ -11768,39 +11665,31 @@ three/build/three.module.js:
     sb.textContent = soundOn ? "♪" : "✕";
     sb.style.opacity = soundOn ? "1" : ".55";
     var startBtn = document.getElementById("startBtn");
-    if (savedRun && !pendingUpgrade) {
-      startBtn.textContent = "つづきから";
-      document.getElementById("baseInfo").textContent =
-        "STAGE " + stage + "・" + stageTypeName(stage) + "の途中から再開：ねこA×" + savedRun.count +
-        "・攻撃" + savedRun.atkLv + "・連射" + savedRun.rateLv +
-        "・貫通" + savedRun.pierceLv + "・拡散" + savedRun.spreadLv +
-        (savedRun.barrierHits > 0 ? "・バリア×" + savedRun.barrierHits : "") +
-        (saveOk ? "" : "（このブラウザでは保存できません）");
-    } else {
-      startBtn.textContent = stage > 1 || totalUpgrades() > 0 ? "STAGE " + stage + " から" : "スタート";
-      document.getElementById("baseInfo").textContent =
-        (stage > 1 ? "STAGE " + stage + "・" + stageTypeName(stage) + "から再開／" : "") +
-        "スタート時：ねこA×" + base.count + "・攻撃" + base.atk + "・連射" + base.rate +
-        "・貫通" + base.pierce + "・拡散" + base.spread +
-        (base.barrier > 0 ? "・バリア×" + base.barrier : "") +
-        (totalUpgrades() > 0 ? "（強化 " + totalUpgrades() + "回分）" : "") +
-        (saveOk ? "" : "（このブラウザでは保存できません）");
-    }
-    var showReset = totalUpgrades() > 0 || stage > 1 || !!savedRun;
-    document.getElementById("restartStageBtnStart").classList.toggle("hidden", !(savedRun && !pendingUpgrade));
+    startBtn.textContent = stage > 1 || totalUpgrades() > 0 ? "STAGE " + stage + " から" : "スタート";
+    document.getElementById("baseInfo").textContent =
+      (stage > 1
+        ? "STAGE " + (stage - 1) + "までクリア済み／STAGE " + stage + "・" + stageTypeName(stage) + "の最初から／"
+        : "") +
+      "スタート時：ねこA×" + base.count + "・攻撃" + base.atk + "・連射" + base.rate +
+      "・貫通" + base.pierce + "・拡散" + base.spread +
+      (base.barrier > 0 ? "・バリア×" + base.barrier : "") +
+      (totalUpgrades() > 0 ? "（強化 " + totalUpgrades() + "回分）" : "") +
+      (saveOk ? "" : "（このブラウザでは保存できません）");
+    var showReset = totalUpgrades() > 0 || stage > 1 || pendingUpgrade;
     document.getElementById("resetBtnStart").classList.toggle("hidden", !showReset);
     document.getElementById("resetBtnEnd").classList.toggle("hidden", !showReset);
   }
   function resetProgression(startNow) {
     Object.keys(BASE_INIT).forEach(function (k) { base[k] = BASE_INIT[k]; baseLv[k] = 0; });
-    weaponKind = "normal";
+    weaponKind = committedWeapon = "normal";
     stage = 1;
     bestStage = 1;
     totalClears = 0;
-    savedRun = null;
     pendingUpgrade = false;
+    pendingResult = null;
     if (startNow) {
-      startGame(false);
+      saveProgress();
+      startGame();
     } else {
       mode = "ready";
       resetStage();
@@ -11814,11 +11703,12 @@ three/build/three.module.js:
 
   function showEnd(won, silent) {
     if (won) {
-      pendingUpgrade = true;
-      if (!savedRun || mode === "playing" || mode === "turning") savedRun = makeRunSnapshot();
+      /* 演出中の最終値で結果を更新（復帰時は保存済みの結果をそのまま使う） */
+      if (mode === "playing" || mode === "turning" || !pendingResult) markCleared();
+      else pendingUpgrade = true;
     } else {
       pendingUpgrade = false;
-      savedRun = null;
+      pendingResult = null;
     }
     mode = won ? "won" : "lost";
     charging = false; chargeT = 0;
@@ -11858,25 +11748,16 @@ three/build/three.module.js:
     if (won && !silent) sfx.win();
   }
 
-  document.getElementById("startBtn").addEventListener("click", function () { startGame(true); });
-  document.getElementById("restartStageBtnStart").addEventListener("click", function () {
-    savedRun = null;
-    pendingUpgrade = false;
-    mode = "ready";
-    resetStage();
-    catFacing = 0;
-    saveProgress();
-    updateBaseInfo();
-  });
+  document.getElementById("startBtn").addEventListener("click", function () { startGame(); });
   document.getElementById("nextBtn").addEventListener("click", function () {
-    if (mode === "lost") startGame(false);
+    if (mode === "lost") startGame();
     else if (mode === "won") advanceAfterClear();
   });
   document.getElementById("resetBtnStart").addEventListener("click", function () { resetProgression(false); });
   document.getElementById("resetBtnEnd").addEventListener("click", function () { resetProgression(true); });
   document.getElementById("restartBtn").addEventListener("click", function () {
     /* クリア後は強化を選んで次へ。同じステージの周回で強化は稼げない */
-    if (mode === "playing" || mode === "turning" || mode === "lost" || mode === "paused") startGame(false);
+    if (mode === "playing" || mode === "turning" || mode === "lost" || mode === "paused") startGame();
   });
   var soundBtn = document.getElementById("soundBtn");
   soundBtn.addEventListener("click", function () {
@@ -11942,8 +11823,8 @@ three/build/three.module.js:
       return;
     }
     if (e.key === " " || e.key === "Enter") {
-      if (mode === "ready") startGame(true);
-      else if (mode === "lost" && !endOverlay.classList.contains("hidden")) startGame(false);
+      if (mode === "ready") startGame();
+      else if (mode === "lost" && !endOverlay.classList.contains("hidden")) startGame();
       e.preventDefault();
     }
     if (e.key === "Escape" || e.key === "p" || e.key === "P") {
@@ -12012,12 +11893,13 @@ three/build/three.module.js:
         }) : [],
         sentCats: sentCats.length,
         base: { count: base.count, atk: base.atk, rate: base.rate, pierce: base.pierce, spread: base.spread, barrier: base.barrier },
-        savedRun: savedRun, pendingUpgrade: pendingUpgrade,
+        pendingResult: pendingResult, pendingUpgrade: pendingUpgrade,
+        clearedStage: clearedStage(), committedWeapon: committedWeapon,
         bestStage: bestStage, totalClears: totalClears, saveOk: saveOk
       };
     },
     setTargetX: function (x) { targetX = x; },
-    start: function () { startGame(false); },
+    start: function () { startGame(); },
     /* 検証用にゲーム内時間を進める（描画は通常のフレームに任せる） */
     setRenderOff: function (off) { debugRenderOff = !!off; },
     setWeapon: function (kind) { setWeapon(kind, false); },
@@ -12033,7 +11915,14 @@ three/build/three.module.js:
 
   /* ================= main loop ================= */
   resetStage();
-  if (savedRun) applyRunSnapshot(savedRun);
+  if (pendingUpgrade && pendingResult) {
+    /* 結果表示だけ、クリア時点の値に戻す（ステージ途中は復元しない） */
+    count = displayedCount = pendingResult.count;
+    maxCount = Math.max(maxCount, count);
+    kills = pendingResult.kills;
+    atkLv = pendingResult.atkLv;
+    updateHUD();
+  }
   updateBaseInfo();
   if (pendingUpgrade) {
     /* クリア直後に閉じていたら、初期強化の選択から再開する */
@@ -12094,11 +11983,6 @@ three/build/three.module.js:
         updateFloaters(dt);
       } else {
         update(dt);
-      }
-      /* プレイ途中を定期的に記録する（急に閉じても直前から再開できる） */
-      if (mode === "playing" || mode === "turning") {
-        saveTimer += dt;
-        if (saveTimer >= 1.5) { saveTimer = 0; saveProgress(); }
       }
       if (!debugRenderOff && mode !== "paused") {
         syncScene(dt);
