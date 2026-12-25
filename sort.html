@@ -51,6 +51,23 @@
         transition: transform .12s ease;
       }
       .start-btn:active { transform: scale(.97); }
+      .resume {
+        margin-top: 12px; display: flex; align-items: center; gap: 10px;
+        padding: 10px 12px; border-radius: 16px;
+        background: linear-gradient(150deg, rgba(255,209,102,.20), rgba(255,143,184,.14));
+        border: 1px solid rgba(255,209,102,.5);
+        box-shadow: 0 8px 22px rgba(0,0,0,.25);
+      }
+      .resume .info { flex: 1 1 auto; min-width: 0; }
+      .resume .title { font-weight: 800; color: #ffd166; font-size: .95rem; line-height: 1.25; }
+      .resume .detail {
+        font-size: .8rem; font-weight: 700; color: #e9e6ff; line-height: 1.4;
+      }
+      .resume .ctl { flex: none; }
+      .stats-line { margin: 10px 2px 0; color: #b9b4e6; font-size: .84rem; font-weight: 700; }
+      .stats-line b { color: #ffd166; }
+      .save-state { font-size: .74rem; font-weight: 800; color: #7bf1c8; white-space: nowrap; }
+      .gamebar { flex-wrap: wrap; }
       .gamebar {
         display: flex; align-items: center; justify-content: space-between; gap: 10px;
       }
@@ -272,7 +289,16 @@
           <div class="mixed" id="mixed"></div>
           <div class="legend" id="legend" aria-label="登場キャラ"></div>
         </div>
+        <div class="resume" id="resume" hidden>
+          <div class="info">
+            <div class="title">つづきがあるよ</div>
+            <div class="detail" id="resume-detail"></div>
+          </div>
+          <button class="ctl primary" id="resume-btn" type="button">つづきから</button>
+          <button class="ctl small" id="resume-del" type="button" aria-label="つづきのセーブを消す">消す</button>
+        </div>
         <button class="start-btn" id="start" type="button">4色・4段でスタート！</button>
+        <p class="stats-line" id="stats-line" hidden></p>
         <p class="howto" id="setup-howto">
           試験管をタップすると、いちばん上のキャラが持ち上がるよ。移したい試験管をタップして注いでね。<br />
           移せるのは、空っぽの試験管か、いちばん上が同じキャラの試験管だけ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！
@@ -282,6 +308,7 @@
       <section id="game" aria-label="ゲーム" hidden>
         <div class="gamebar">
           <span class="setting" id="setting-label">4色・4段</span>
+          <span class="save-state" id="save-state" role="status"></span>
           <button class="ctl small" id="to-menu" type="button">← メニュー</button>
         </div>
 
@@ -353,6 +380,168 @@
       var movesEl = document.getElementById("moves");
       var doneEl = document.getElementById("done");
       var undoBtn = document.getElementById("undo");
+
+      /* ---------- ブラウザ保存（このブラウザに自動保存） ---------- */
+      var SAVE_KEY = "nekosoto-save-v1";
+      var STATS_KEY = "nekosoto-stats-v1";
+      var PREFS_KEY = "nekosoto-prefs-v1";
+      var savedGame = null;   /* メニューに出す「つづき」 */
+      var stats = { clears: 0, best: {} };
+      var hasBoard = false;   /* 今の盤面を保存してよいか（消した直後・読込直後は不可） */
+      var boardN = 4, boardCap = 4, boardMixed = false;
+      var winRecorded = false, lastWinWasBest = false;
+      function storageGet(key) {
+        try { var v = window.localStorage.getItem(key); return v ? JSON.parse(v) : null; }
+        catch (e) { return null; }
+      }
+      function storageSet(key, value) {
+        try { window.localStorage.setItem(key, JSON.stringify(value)); return true; }
+        catch (e) { return false; }
+      }
+      function storageRemove(key) {
+        try { window.localStorage.removeItem(key); } catch (e) { /* 保存できない環境 */ }
+      }
+      function validState(state, n, cap) {
+        if (!Array.isArray(state) || state.length !== n + 2) return false;
+        var counts = [];
+        for (var c = 0; c < n; c++) counts.push(0);
+        for (var i = 0; i < state.length; i++) {
+          var tube = state[i];
+          if (!Array.isArray(tube) || tube.length > cap) return false;
+          for (var j = 0; j < tube.length; j++) {
+            var v = tube[j];
+            if (!Number.isInteger(v) || v < 0 || v >= n) return false;
+            counts[v]++;
+          }
+        }
+        return counts.every(function (c) { return c === cap; });
+      }
+      function doneCountFor(state, cap) {
+        return state.filter(function (t) {
+          return t.length === cap && t.every(function (c) { return c === t[0]; });
+        }).length;
+      }
+      function validSave(obj) {
+        if (!obj || obj.v !== 1) return null;
+        var n = obj.n, cap = obj.cap;
+        if (!Number.isInteger(n) || n < 4 || n > 10) return null;
+        if (!Number.isInteger(cap) || cap < 4 || cap > 10) return null;
+        if (!Number.isInteger(obj.moves) || obj.moves < 0) return null;
+        if (!validState(obj.tubes, n, cap)) return null;
+        if (doneCountFor(obj.tubes, cap) === n) return null; /* クリア済みはつづきにしない */
+        return {
+          v: 1, n: n, cap: cap, mixed: obj.mixed === true,
+          tubes: clone(obj.tubes),
+          initial: validState(obj.initial, n, cap) ? clone(obj.initial) : clone(obj.tubes),
+          undo: Array.isArray(obj.undo)
+            ? obj.undo.filter(function (st) { return validState(st, n, cap); }).slice(-100).map(clone)
+            : [],
+          moves: obj.moves,
+          savedAt: typeof obj.savedAt === "number" ? obj.savedAt : null
+        };
+      }
+      function setSaveState(text) {
+        var el = document.getElementById("save-state");
+        if (el) el.textContent = text;
+      }
+      function saveGame() {
+        if (!hasBoard || !tubes.length || won) return;
+        var data = {
+          v: 1, n: boardN, cap: boardCap, mixed: boardMixed,
+          tubes: clone(tubes), initial: clone(initial),
+          undo: undoStack.slice(-100).map(clone),
+          moves: moves, savedAt: Date.now()
+        };
+        if (storageSet(SAVE_KEY, data)) {
+          savedGame = data;
+          setSaveState("✓ このブラウザに保存済み");
+        } else {
+          setSaveState("このブラウザでは保存できないよ");
+        }
+        updateResumeUI();
+      }
+      function clearSave() {
+        storageRemove(SAVE_KEY);
+        savedGame = null;
+        updateResumeUI();
+      }
+      function savePrefs() {
+        storageSet(PREFS_KEY, {
+          colorCount: colorCount, capCount: capCount,
+          allowMixed: allowMixed, soundOn: soundOn
+        });
+      }
+      function bestKey(n, cap, mixed) { return n + "x" + cap + (mixed ? "m" : ""); }
+      function recordWin() {
+        if (winRecorded) { clearSave(); return; } /* もどして再クリアしても二重に数えない */
+        winRecorded = true;
+        stats.clears = (stats.clears || 0) + 1;
+        var key = bestKey(boardN, boardCap, boardMixed);
+        lastWinWasBest = !stats.best[key] || moves < stats.best[key];
+        if (lastWinWasBest) stats.best[key] = moves;
+        storageSet(STATS_KEY, stats);
+        clearSave();
+        updateStatsLine();
+        setSaveState("✓ クリア記録を保存したよ");
+      }
+      function updateStatsLine() {
+        var el = document.getElementById("stats-line");
+        if (!el) return;
+        if (!stats.clears) { el.hidden = true; el.textContent = ""; return; }
+        var best = stats.best[bestKey(colorCount, capCount, allowMixed)];
+        el.hidden = false;
+        el.innerHTML = "クリア <b>" + stats.clears + "回</b>" +
+          (best ? " ・ " + colorCount + "色・" + capCount + "段" +
+                  (allowMixed ? "（別の色OK）" : "") + "のベスト <b>" + best + "手</b>" : "");
+      }
+      function updateResumeUI() {
+        var box = document.getElementById("resume");
+        if (!box) return;
+        if (!savedGame) { box.hidden = true; }
+        else {
+          box.hidden = false;
+          var when = "";
+          if (savedGame.savedAt) {
+            var d = new Date(savedGame.savedAt);
+            when = " ・ " + (d.getMonth() + 1) + "/" + d.getDate() + " " +
+              d.getHours() + ":" + ("0" + d.getMinutes()).slice(-2) + "に保存";
+          }
+          document.getElementById("resume-detail").textContent =
+            savedGame.n + "色・" + savedGame.cap + "段" +
+            (savedGame.mixed ? "・別の色OK" : "") +
+            " / " + savedGame.moves + "手 / そろった " +
+            doneCountFor(savedGame.tubes, savedGame.cap) + "/" + savedGame.n + when;
+        }
+        updateStartLabel();
+      }
+      function loadSavedData() {
+        var st = storageGet(STATS_KEY);
+        if (st && Number.isInteger(st.clears) && st.clears >= 0 &&
+            st.best && typeof st.best === "object") {
+          stats = { clears: st.clears, best: {} };
+          Object.keys(st.best).forEach(function (k) {
+            if (Number.isInteger(st.best[k]) && st.best[k] > 0) stats.best[k] = st.best[k];
+          });
+        }
+        var pf = storageGet(PREFS_KEY);
+        if (pf) {
+          if (Number.isInteger(pf.colorCount) && pf.colorCount >= 4 && pf.colorCount <= 10)
+            colorCount = pf.colorCount;
+          if (Number.isInteger(pf.capCount) && pf.capCount >= 4 && pf.capCount <= 10)
+            capCount = pf.capCount;
+          if (typeof pf.allowMixed === "boolean") allowMixed = pf.allowMixed;
+          if (typeof pf.soundOn === "boolean") soundOn = pf.soundOn;
+        }
+        savedGame = validSave(storageGet(SAVE_KEY));
+        if (!savedGame) storageRemove(SAVE_KEY);
+        var soundBtn = document.getElementById("sound");
+        soundBtn.textContent = soundOn ? "音：オン" : "音：オフ";
+        soundBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
+      }
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "hidden") saveGame();
+      });
+      window.addEventListener("pagehide", saveGame);
 
       /* ---------- sound: layered synth (bell / marimba / liquid / fanfare) ---------- */
       var master = null, verbSend = null, delaySend = null, noiseBuf = null;
@@ -733,6 +922,8 @@
       function newGame(n, cap) {
         colorCount = n;
         capCount = cap;
+        boardN = n; boardCap = cap; boardMixed = allowMixed;
+        hasBoard = true; winRecorded = false; lastWinWasBest = false;
         tubes = generate(n);
         initial = clone(tubes);
         undoStack = []; moves = 0; selected = null; won = false; animating = false;
@@ -742,6 +933,7 @@
         setMsg((n === 4 && cap === 4 ? "こすもきゃっとの4人でスタート！試験管をタップしてね"
                        : n + "色・" + cap + "段でスタート！試験管をタップしてね") +
                (allowMixed ? " 別の色の上にも置けるよ" : ""));
+        saveGame();
       }
       function selectTube(idx) {
         selected = idx;
@@ -794,6 +986,7 @@
         tubes[j] = tubes[j].concat(moved);
         moves++; selected = null;
         render();
+        saveGame();
         sfx("pour", k);
 
         function after() {
@@ -801,7 +994,7 @@
           render();
           var nowDone = tubes.filter(isDoneTube).length;
           if (isWonState(tubes)) {
-            won = true; sfx("win");
+            won = true; recordWin(); sfx("win");
             setMsg("ぜんぶそろった！");
             setTimeout(showWin, reducedMotion ? 60 : 380);
           } else if (nowDone > wasDone) {
@@ -860,9 +1053,12 @@
       }
 
       function showWin() {
+        var bestNow = stats.best[bestKey(boardN, boardCap, boardMixed)];
         document.getElementById("win-text").textContent =
           colorCount + "色・" + capCount + "段" + (allowMixed ? "（別の色OK）" : "") +
-          "を " + moves + "手でそろえたよ！";
+          "を " + moves + "手でそろえたよ！" +
+          (lastWinWasBest ? " ベスト更新！" : bestNow ? " ベストは" + bestNow + "手" : "") +
+          "（クリア" + stats.clears + "回目）";
         var faces = document.getElementById("win-faces");
         faces.innerHTML = "";
         for (var c = 0; c < colorCount; c++) {
@@ -888,7 +1084,8 @@
             b.setAttribute("aria-pressed", n === colorCount ? "true" : "false");
             b.innerHTML = "<b>" + n + "色</b><span>" + COUNT_SUB[n] + "</span>";
             b.addEventListener("click", function () {
-              colorCount = n; renderCounts(); renderLegend(); updateStartLabel(); sfx("pick", n);
+              colorCount = n; renderCounts(); renderLegend(); updateStartLabel();
+              savePrefs(); updateStatsLine(); sfx("pick", n);
             });
             box.appendChild(b);
           })(n);
@@ -906,7 +1103,8 @@
             b.setAttribute("aria-label", cap + "段まで積む");
             b.innerHTML = "<b>" + cap + "段</b>";
             b.addEventListener("click", function () {
-              capCount = cap; renderCaps(); updateStartLabel(); sfx("pick", cap);
+              capCount = cap; renderCaps(); updateStartLabel();
+              savePrefs(); updateStatsLine(); sfx("pick", cap);
             });
             box.appendChild(b);
           })(cap);
@@ -934,9 +1132,9 @@
         gameBtn.setAttribute("aria-pressed", allowMixed ? "true" : "false");
         document.getElementById("setup-howto").innerHTML = allowMixed
           ? "試験管をタップすると、いちばん上のキャラが持ち上がるよ。移したい試験管をタップして注いでね。<br />" +
-            "空きがあれば別の色の上にも置けるよ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！"
+            "空きがあれば別の色の上にも置けるよ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！<br />進み具合はこのブラウザに自動保存。閉じても「つづきから」で戻れるよ。"
           : "試験管をタップすると、いちばん上のキャラが持ち上がるよ。移したい試験管をタップして注いでね。<br />" +
-            "移せるのは、空っぽの試験管か、いちばん上が同じキャラの試験管だけ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！";
+            "移せるのは、空っぽの試験管か、いちばん上が同じキャラの試験管だけ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！<br />進み具合はこのブラウザに自動保存。閉じても「つづきから」で戻れるよ。";
         document.getElementById("game-howto").textContent = allowMixed
           ? "試験管をタップして、移したい試験管をタップ。空きがあれば別の色の上にも置けるよ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！"
           : "試験管をタップして、移したい試験管をタップ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！";
@@ -946,8 +1144,10 @@
         if (v === allowMixed) return;
         allowMixed = v;
         renderMixed();
+        savePrefs(); updateStatsLine();
         sfx("pick", v ? 7 : 4);
         if (inGame) {
+          boardMixed = v; saveGame();
           clearHint();
           setMsg(v ? "別の色の上にも置けるようになったよ（かんたん）"
                    : "同じ色の上にだけ置けるよ");
@@ -967,7 +1167,7 @@
 
       function updateStartLabel() {
         document.getElementById("start").textContent =
-          colorCount + "色・" + capCount + "段でスタート！";
+          colorCount + "色・" + capCount + "段で" + (savedGame ? "新しく" : "") + "スタート！";
       }
       document.getElementById("start").addEventListener("click", function () {
         document.getElementById("setup").hidden = true;
@@ -976,26 +1176,56 @@
         newGame(colorCount, capCount);
         sfx("start");
       });
+      document.getElementById("resume-btn").addEventListener("click", function () {
+        if (!savedGame) return;
+        var sv = savedGame;
+        colorCount = sv.n; capCount = sv.cap; allowMixed = sv.mixed;
+        boardN = sv.n; boardCap = sv.cap; boardMixed = sv.mixed;
+        tubes = clone(sv.tubes); initial = clone(sv.initial);
+        undoStack = sv.undo.map(clone); moves = sv.moves;
+        selected = null; won = false; animating = false;
+        hasBoard = true; winRecorded = false; lastWinWasBest = false;
+        prevDone = {};
+        tubes.forEach(function (tube, idx) { if (isDoneTube(tube)) prevDone[idx] = tube[0]; });
+        document.getElementById("overlay").classList.remove("open");
+        document.getElementById("setup").hidden = true;
+        document.getElementById("game").hidden = false;
+        window.scrollTo(0, 0);
+        renderCounts(); renderCaps(); renderMixed(); renderLegend(); updateStartLabel(); render();
+        setMsg("つづきからだよ。" + moves + "手目、そろった" +
+               doneCountFor(tubes, capCount) + "/" + colorCount);
+        setSaveState("✓ このブラウザに保存済み");
+        sfx("start");
+      });
+      document.getElementById("resume-del").addEventListener("click", function () {
+        clearSave();
+        hasBoard = false; tubes = []; initial = []; undoStack = []; moves = 0;
+        setSaveState("");
+        sfx("ui");
+      });
       document.getElementById("to-menu").addEventListener("click", function () {
         if (animating) return;
+        saveGame();
         document.getElementById("overlay").classList.remove("open");
         document.getElementById("game").hidden = true;
         document.getElementById("setup").hidden = false;
         window.scrollTo(0, 0);
-        renderCounts(); renderCaps(); renderMixed(); renderLegend(); updateStartLabel(); sfx("ui");
+        renderCounts(); renderCaps(); renderMixed(); renderLegend();
+        updateResumeUI(); updateStatsLine(); sfx("ui");
       });
 
       /* ---------- controls ---------- */
       undoBtn.addEventListener("click", function () {
         if (animating || !undoStack.length) return;
         tubes = undoStack.pop(); moves = Math.max(0, moves - 1);
-        selected = null; won = false; clearHint(); render();
+        selected = null; won = false; clearHint(); render(); saveGame();
         setMsg("1手もどしたよ"); sfx("undo");
       });
       document.getElementById("restart").addEventListener("click", function () {
         if (animating) return;
         tubes = clone(initial); undoStack = []; moves = 0; selected = null; won = false;
-        render(); setMsg("最初からやりなおし！"); sfx("undo");
+        winRecorded = false;
+        render(); saveGame(); setMsg("最初からやりなおし！"); sfx("undo");
       });
       document.getElementById("newgame").addEventListener("click", function () {
         if (!animating) { newGame(colorCount, capCount); sfx("start"); }
@@ -1020,6 +1250,7 @@
       });
       document.getElementById("sound").addEventListener("click", function () {
         soundOn = !soundOn;
+        savePrefs();
         this.textContent = soundOn ? "音：オン" : "音：オフ";
         this.setAttribute("aria-pressed", soundOn ? "true" : "false");
         if (soundOn) sfx("start");
@@ -1033,7 +1264,9 @@
       });
 
       CHARS.forEach(function (ch) { var im = new Image(); im.src = ch.full; });
-      renderCounts(); renderCaps(); renderMixed(); renderLegend(); updateStartLabel();
+      loadSavedData();
+      renderCounts(); renderCaps(); renderMixed(); renderLegend();
+      updateResumeUI(); updateStatsLine();
     </script>
   </body>
 </html>
