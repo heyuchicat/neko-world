@@ -429,8 +429,13 @@
         if (!Number.isInteger(obj.moves) || obj.moves < 0) return null;
         if (!validState(obj.tubes, n, cap)) return null;
         if (doneCountFor(obj.tubes, cap) === n) return null; /* クリア済みはつづきにしない */
+        var sel = obj.selected;
+        if (!Number.isInteger(sel) || sel < 0 || sel >= obj.tubes.length ||
+            !obj.tubes[sel].length ||
+            (obj.tubes[sel].length === cap &&
+             obj.tubes[sel].every(function (c) { return c === obj.tubes[sel][0]; }))) sel = null;
         return {
-          v: 1, n: n, cap: cap, mixed: obj.mixed === true,
+          v: 1, n: n, cap: cap, mixed: obj.mixed === true, selected: sel,
           tubes: clone(obj.tubes),
           initial: validState(obj.initial, n, cap) ? clone(obj.initial) : clone(obj.tubes),
           undo: Array.isArray(obj.undo)
@@ -446,8 +451,15 @@
       }
       function saveGame() {
         if (!hasBoard || !tubes.length || won) return;
+        /* クリアした盤面はつづきにしない（記録して消すのは recordWin）。
+           クリア演出の途中で閉じたら、最後の1手の前から戻れる */
+        if (doneCountFor(tubes, boardCap) === boardN) return;
+        var sel = selected;
+        if (sel === null || !tubes[sel] || !tubes[sel].length ||
+            (tubes[sel].length === boardCap &&
+             tubes[sel].every(function (c) { return c === tubes[sel][0]; }))) sel = null;
         var data = {
-          v: 1, n: boardN, cap: boardCap, mixed: boardMixed,
+          v: 1, n: boardN, cap: boardCap, mixed: boardMixed, selected: sel,
           tubes: clone(tubes), initial: clone(initial),
           undo: undoStack.slice(-100).map(clone),
           moves: moves, savedAt: Date.now()
@@ -510,7 +522,8 @@
             savedGame.n + "色・" + savedGame.cap + "段" +
             (savedGame.mixed ? "・別の色OK" : "") +
             " / " + savedGame.moves + "手 / そろった " +
-            doneCountFor(savedGame.tubes, savedGame.cap) + "/" + savedGame.n + when;
+            doneCountFor(savedGame.tubes, savedGame.cap) + "/" + savedGame.n +
+            (savedGame.selected !== null && savedGame.selected !== undefined ? "・選択中" : "") + when;
         }
         updateStartLabel();
       }
@@ -930,6 +943,7 @@
         prevDone = {};
         document.getElementById("overlay").classList.remove("open");
         renderCounts(); renderCaps(); renderMixed(); renderLegend(); updateStartLabel(); render();
+        savePrefs();
         setMsg((n === 4 && cap === 4 ? "こすもきゃっとの4人でスタート！試験管をタップしてね"
                        : n + "色・" + cap + "段でスタート！試験管をタップしてね") +
                (allowMixed ? " 別の色の上にも置けるよ" : ""));
@@ -940,6 +954,7 @@
         render();
         var top = topBlock(tubes[idx]);
         setMsg(CHARS[top.color].name + (top.count > 1 ? " ×" + top.count : "") + " をどこへ移す？");
+        saveGame(); /* 選んでるところまで保存 */
         sfx("select", top.count);
       }
       function onTube(idx) {
@@ -952,7 +967,7 @@
           return;
         }
         if (selected === idx) {
-          selected = null; render(); setMsg(""); sfx("deselect"); return;
+          selected = null; render(); setMsg(""); saveGame(); sfx("deselect"); return;
         }
         var k = pourCount(tubes, selected, idx);
         if (k > 0) { pour(selected, idx, k); return; }
@@ -1132,9 +1147,9 @@
         gameBtn.setAttribute("aria-pressed", allowMixed ? "true" : "false");
         document.getElementById("setup-howto").innerHTML = allowMixed
           ? "試験管をタップすると、いちばん上のキャラが持ち上がるよ。移したい試験管をタップして注いでね。<br />" +
-            "空きがあれば別の色の上にも置けるよ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！<br />進み具合はこのブラウザに自動保存。閉じても「つづきから」で戻れるよ。"
+            "空きがあれば別の色の上にも置けるよ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！<br />盤面も手数も、選んでる試験管までこのブラウザに自動保存。閉じても「つづきから」でそのまま戻れるよ。"
           : "試験管をタップすると、いちばん上のキャラが持ち上がるよ。移したい試験管をタップして注いでね。<br />" +
-            "移せるのは、空っぽの試験管か、いちばん上が同じキャラの試験管だけ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！<br />進み具合はこのブラウザに自動保存。閉じても「つづきから」で戻れるよ。";
+            "移せるのは、空っぽの試験管か、いちばん上が同じキャラの試験管だけ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！<br />盤面も手数も、選んでる試験管までこのブラウザに自動保存。閉じても「つづきから」でそのまま戻れるよ。";
         document.getElementById("game-howto").textContent = allowMixed
           ? "試験管をタップして、移したい試験管をタップ。空きがあれば別の色の上にも置けるよ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！"
           : "試験管をタップして、移したい試験管をタップ。同じキャラで上までいっぱいにしたら完成、立ち絵になるよ！";
@@ -1183,7 +1198,8 @@
         boardN = sv.n; boardCap = sv.cap; boardMixed = sv.mixed;
         tubes = clone(sv.tubes); initial = clone(sv.initial);
         undoStack = sv.undo.map(clone); moves = sv.moves;
-        selected = null; won = false; animating = false;
+        selected = (sv.selected === undefined ? null : sv.selected);
+        won = false; animating = false;
         hasBoard = true; winRecorded = false; lastWinWasBest = false;
         prevDone = {};
         tubes.forEach(function (tube, idx) { if (isDoneTube(tube)) prevDone[idx] = tube[0]; });
@@ -1192,8 +1208,12 @@
         document.getElementById("game").hidden = false;
         window.scrollTo(0, 0);
         renderCounts(); renderCaps(); renderMixed(); renderLegend(); updateStartLabel(); render();
+        savePrefs();
         setMsg("つづきからだよ。" + moves + "手目、そろった" +
-               doneCountFor(tubes, capCount) + "/" + colorCount);
+               doneCountFor(tubes, capCount) + "/" + colorCount +
+               (selected !== null
+                 ? "。" + CHARS[topBlock(tubes[selected]).color].name + " を選んでるところだよ"
+                 : ""));
         setSaveState("✓ このブラウザに保存済み");
         sfx("start");
       });

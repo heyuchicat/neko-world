@@ -546,24 +546,36 @@ function later(fn, ms) { var t = setTimeout(fn, ms); timers.push(t); return t; }
 function clearTimers() { timers.forEach(clearTimeout); timers = []; }
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
-/* ---- browser-local save: progress + record survive reloads ---- */
+/* ---- browser-local save: the exact position mid-game (hands, field,
+   turn, passes, places, selection) + record survive reloads ---- */
+function validCard(c) {
+  return !!c && c.rank >= 1 && c.rank <= 13 &&
+    typeof c.name === "string" && typeof c.img === "string";
+}
 function validSavedGame(g) {
   if (!g || !Array.isArray(g.players) || g.players.length !== 4) return false;
   if (typeof g.turn !== "number" || g.turn < 0 || g.turn > 3) return false;
-  var total = 0, ok = true;
+  var total = 0, ok = true, seenPlaces = {};
   g.players.forEach(function(p) {
     if (!p || !Array.isArray(p.hand)) { ok = false; return; }
-    p.hand.forEach(function(c) {
-      total++;
-      if (!c || c.rank < 1 || c.rank > 13 || typeof c.name !== "string" || typeof c.img !== "string") ok = false;
-    });
+    if (p.place && (p.place < 1 || p.place > 4 || seenPlaces[p.place])) ok = false;
+    if (p.place) seenPlaces[p.place] = true;
+    p.hand.forEach(function(c) { total++; if (!validCard(c)) ok = false; });
   });
   if (g.field) {
     var f = g.field;
     if (f.rank < 1 || f.rank > 13 || f.by < 0 || f.by > 3 ||
-        !Array.isArray(f.cards) || f.cards.length !== f.count) ok = false;
+        !Array.isArray(f.cards) || f.cards.length !== f.count ||
+        !f.cards.every(validCard)) ok = false;
     else total += f.count;
   }
+  if (g.finished != null &&
+      (!Array.isArray(g.finished) || g.finished.length > 4 ||
+       !g.finished.every(function(i) { return i >= 0 && i <= 3; }))) ok = false;
+  if (g.selected != null &&
+      (g.selected.rank < 1 || g.selected.rank > 13 ||
+       g.selected.count < 1 || g.selected.count > 13)) ok = false;
+  if (g.passed != null && typeof g.passed !== "object") ok = false;
   return ok && total <= 91;
 }
 function loadSave() {
@@ -586,7 +598,7 @@ function serializeGame() {
     players: G.players.map(function(p) { return { hand: p.hand, place: p.place }; }),
     turn: G.turn, field: G.field, passed: G.passed, finished: G.finished,
     selected: G.selected, moves: G.moves, over: G.over, fast: G.fast,
-    lastMsg: G.lastMsg
+    busy: !!G.busy, lastMsg: G.lastMsg
   };
 }
 function persist(clearGame) {
@@ -623,15 +635,24 @@ function updateStartScreen() {
       ? my.place + "位で上がり済み"
       : "あなたの手札 <b>" + my.hand.length + "枚</b>";
     var turnName = PLAYERS_DEF[savedGame.turn].name;
+    var fieldText = savedGame.field
+      ? "場は" + PLAYERS_DEF[savedGame.field.by].name + "の " +
+        savedGame.field.rank + " × " + savedGame.field.count + "枚"
+      : "場は空っぽ";
+    var others = [1, 2, 3].map(function(i) {
+      var p = savedGame.players[i];
+      return PLAYERS_DEF[i].name + (p.place ? " " + p.place + "位" : " 手札" + p.hand.length + "枚");
+    }).join("・");
     info.innerHTML = "前回のつづき" + (savedAt ? "（" + fmtSavedAt(savedAt) + " 保存）" : "") +
-      "<br>" + progress + " ・ " + turnName + "の番" +
+      "<br>" + progress + " ・ " + turnName + "の番 ・ " + fieldText +
+      "<br>" + others +
       (recordText() ? "<br>" + recordText() : "");
   } else {
     sheet.classList.remove("has-save");
     $("startBtn").textContent = "ゲームスタート";
     $("newGameBtn").style.display = "none";
-    info.innerHTML = recordText() ||
-      "進み具合と記録は、このブラウザに自動保存されるよ";
+    info.innerHTML = (recordText() ? recordText() + "<br>" : "") +
+      "今やってるところまで、このブラウザに自動保存されるよ";
   }
 }
 function restoreGame(data) {
@@ -646,27 +667,44 @@ function restoreGame(data) {
     field: data.field || null, passed: data.passed || {},
     finished: Array.isArray(data.finished) ? data.finished.slice() : [],
     selected: data.selected || null, moves: data.moves || 0,
-    busy: false, over: !!data.over, fast: !!data.fast, started: true,
+    busy: !!data.busy, over: !!data.over, fast: !!data.fast, started: true,
     lastMsg: data.lastMsg || "つづきから再開！"
   };
   if (G.selected && countRank(players[0], G.selected.rank) < G.selected.count) G.selected = null;
   if (G.selected && G.field && !canBeat(G.selected.rank, G.selected.count)) G.selected = null;
-  $("ffBtn").classList.toggle("show", !G.over && !!players[0].place && G.finished.length < 3);
-  if (G.over) { render(); showResult(true); return; }
-  if (G.finished.length >= 3) { render(); later(gameOver, 700); return; }
+  $("ffBtn").classList.toggle("show",
+    !G.over && !G.fast && !!players[0].place && G.finished.length < 3);
+  if (G.over) { G.busy = false; render(); showResult(true); return; }
+  if (G.finished.length >= 3) { G.busy = false; render(); later(gameOver, 700); return; }
+  var pendingFlow = false;
   if (G.field && players[G.field.by].place) {
+    /* closed right as the field's owner went out: their field flows */
     var nxt = nextActive(G.field.by);
-    G.field = null; G.passed = {}; G.selected = null; G.turn = nxt;
-  } else if (G.field && !anyCanBeat()) {
-    /* closed during the "nobody can beat it" pause: flow the field now */
-    var leader = G.field.by;
-    G.field = null; G.passed = {}; G.selected = null; G.turn = leader;
-    G.lastMsg = "誰も返せない。場が流れて" + players[leader].def.name + "がリード";
+    G.field = null; G.passed = {}; G.selected = null; G.turn = nxt; G.busy = false;
+  } else if (G.field && (G.busy || !anyCanBeat())) {
+    /* closed during the "nobody can beat it" pause: show the field as it
+       was, then flow it the same way it would have */
+    pendingFlow = true;
+    G.busy = true; G.selected = null;
+  } else {
+    G.busy = false;
   }
-  if (players[G.turn].place) G.turn = nextActive(G.turn);
+  if (!pendingFlow && players[G.turn].place) G.turn = nextActive(G.turn);
   render();
   banner("つづきから！");
-  if (G.turn !== 0) scheduleCpu();
+  if (pendingFlow) {
+    var leader = G.field.by;
+    later(function() {
+      if (!G || G.over || !G.field || G.field.by !== leader) return;
+      banner("誰も返せない！", "flow");
+      sfx("banner");
+      G.lastMsg = "誰も返せない。場が流れて" + players[leader].def.name + "がリード";
+      G.field = null; G.passed = {};
+      G.turn = leader; G.busy = false;
+      render();
+      scheduleCpu();
+    }, G.fast ? 400 : 1100);
+  } else if (G.turn !== 0) scheduleCpu();
 }
 
 function beep(freq, dur, type, vol, delay) {
@@ -1173,6 +1211,7 @@ $("ffBtn").addEventListener("click", function() {
   if (!G) return;
   G.fast = true;
   $("ffBtn").classList.remove("show");
+  persist();
 });
 
 function buildStart() {
